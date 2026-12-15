@@ -126,6 +126,9 @@ body.side main{width:calc(100% - 440px);margin-left:0;margin-right:440px}
 #backup-confirm{border:0;border-radius:22px;width:min(540px,calc(100% - 28px));padding:24px;background:#faf8f5;color:var(--ink)}
 #backup-confirm::backdrop{background:#1c22334d}
 #backup-error:empty{display:none}
+.history-entry{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 16px;width:100%;padding:12px 0;text-align:left;font:inherit;color:inherit;background:none;border:0;border-bottom:1px solid var(--line)}
+button.history-entry{cursor:pointer}button.history-entry .history-action{text-decoration:underline;text-underline-offset:3px}
+.history-entry small{font-size:.9em}
 </style>
 </head>
 <body>
@@ -1789,13 +1792,15 @@ const clock=()=>`${Math.floor(X.left/60)}:${String(X.left%60).padStart(2,"0")}`;
 const grade=(answers,expected)=>{const a=[...new Set(answers||[])];if(!a.length||!expected.length||a.some(k=>!expected.includes(k)))return 0;return a.length===expected.length?1:a.length*2>=expected.length?0.5:0};
 const points=i=>grade(X.ans[i],Q[i].r);
 const good=i=>points(i)===1;
-const total=()=>X.list.reduce((sum,i)=>sum+points(i),0);
 const fmt=n=>String(n).replace('.',',');
 const eventPoints=e=>e.points??(e.ok?1:0);
 function record(i){if(X.validated[i])return;X.validated[i]=true;S.activity.push({at:Date.now(),i,ok:good(i),points:points(i),serie:Q[i].serie,selected:[...(X.ans[i]||[])]});S.done[i]=1;S.wrong=S.wrong.filter(x=>x!==i);if(!good(i))S.wrong.push(i);save()}
 function finish(){
  if(X.over)return;stopClock();if(X.exam)X.list.filter(i=>X.ans[i]?.length).forEach(record);
- const score=total();
+ const attempt={list:[...X.list],exam:X.exam,serie:X.serie,ans:{},scores:X.list.map(points)};
+ for(const i of attempt.list)if(X.ans[i]?.length)attempt.ans[i]=[...X.ans[i]];
+ const score=attempt.scores.reduce((sum,value)=>sum+value,0);
+ S.historyDetails.unshift(attempt);
  S.hist.unshift(`${X.exam?"Examen · "+seriesNames[X.serie-1]:"Entraînement"} : ${fmt(score)}/${X.list.length}`);save();
  X.over=true;saveSession();view="result";closeSide();render();window.scrollTo(0,0);
 }
@@ -2365,6 +2370,58 @@ function recordedOptions(list,i){
  requireBackup(Array.isArray(list)&&list.every(k=>Number.isInteger(k)&&k>=0&&k<Q[i].o.length)&&new Set(list).size===list.length);
  return list;
 }
+function recoverHistoricalExams(hist,activity){
+ const labels=hist.map(label=>{
+  const serie=seriesNames.findIndex(name=>label.startsWith("Examen · "+name+" : "))+1;
+  const match=label.match(/ : (\d+(?:,5)?)\/(\d+)$/);
+  return serie&&match&&Number(match[2])>=5
+   ? [serie,Number(match[2]),Number(match[1].replace(",","."))].join("/") : null;
+ });
+ const matches=new Map();
+ function collect(batch){
+  if(batch.length<5||batch.at(-1).at-batch[0].at>5000)return;
+  const {serie}=batch[0],list=batch.map(event=>event.i);
+  if(new Set(list).size!==list.length||!batch.every(event=>
+   event.serie===serie&&Q[event.i]?.serie===serie&&Array.isArray(event.selected)&&
+   event.selected.length>0&&event.selected.every(k=>Number.isInteger(k)&&k>=0&&k<Q[event.i].o.length)&&
+   new Set(event.selected).size===event.selected.length&&event.points===grade(event.selected,Q[event.i].r)
+  ))return;
+  const scores=batch.map(event=>event.points);
+  const key=[serie,list.length,scores.reduce((sum,value)=>sum+value,0)].join("/");
+  const attempt={list,exam:true,serie,ans:Object.fromEntries(batch.map(event=>[event.i,event.selected])),scores,reconstructed:true};
+  matches.set(key,matches.has(key)?null:attempt);
+ }
+ let batch=[];
+ for(const event of activity){
+  const previous=batch.at(-1);
+  if(previous&&(event.at<previous.at||event.at-previous.at>1000)){
+   collect(batch);
+   batch=[];
+  }
+  batch.push(event);
+ }
+ collect(batch);
+ const counts=new Map();
+ for(const label of labels)counts.set(label,(counts.get(label)||0)+1);
+ return labels.map(label=>label&&counts.get(label)===1?matches.get(label)||null:null);
+}
+function readHistoryDetails(data,count){
+ requireBackup(Array.isArray(data)&&data.length===count);
+ return data.map(attempt=>{
+  if(attempt===null)return null;
+  requireBackup(isRecord(attempt)&&typeof attempt.exam==="boolean");
+  const {exam,serie,ans,scores,reconstructed}=attempt,list=questionIds(attempt.list);
+  requireBackup(list.length>0&&(exam?Number.isInteger(serie)&&list.every(i=>Q[i].serie===serie):serie===null));
+  requireBackup(isRecord(ans)&&Array.isArray(scores)&&scores.length===list.length&&scores.every(value=>[0,0.5,1].includes(value)));
+  requireBackup(reconstructed===undefined||(exam&&reconstructed===true));
+  const ids=new Set(list);
+  for(const [i,choices] of Object.entries(ans)){
+   requireBackup(isQuestionKey(i)&&ids.has(Number(i)));
+   recordedOptions(choices,Number(i));
+  }
+  return {list,exam,serie,ans,scores,reconstructed};
+ });
+}
 function readProgress(data){
  requireBackup(isRecord(data));
  const {wrong,star,done,hist,activity}=data;
@@ -2381,7 +2438,9 @@ function readProgress(data){
   if(selected!==undefined)attempt.selected=recordedOptions(selected,i);
   return attempt;
  });
- return {wrong:questionIds(wrong),star:questionIds(star),done,hist,activity:attempts};
+ const historyDetails=data.historyDetails===undefined
+  ?recoverHistoricalExams(hist,attempts):readHistoryDetails(data.historyDetails,hist.length);
+ return {wrong:questionIds(wrong),star:questionIds(star),done,hist,activity:attempts,historyDetails};
 }
 function readBackupSession(data){
  if(data===null)return null;
@@ -2489,6 +2548,19 @@ function confirmProgressImport(){
  $("#backup-status").textContent=X?"Progression importée. Tu peux reprendre le QCM depuis l’accueil.":"Progression importée.";
 }
 
+function quizResult(attempt,fromHistory=false){
+ const scores=attempt.scores||attempt.list.map(i=>grade(attempt.ans[i],Q[i].r));
+ const score=scores.reduce((sum,value)=>sum+value,0);
+ return `<h2>Résultats</h2><div class="card"><div class="big">${(20*score/attempt.list.length).toFixed(1).replace(".",",")} / 20</div>${bar(100*score/attempt.list.length)}<p style="text-align:center">${fmt(score)} / ${attempt.list.length} points · ${scores.filter(value=>value===1).length} entièrement justes${attempt.exam?` · ${seriesNames[attempt.serie-1]}`:""}</p></div>${attempt.reconstructed?'<p class="mut">Correction reconstituée à partir des réponses enregistrées.</p>':""}<h3>Correction</h3>${attempt.list.map((i,j)=>{const q=Q[i],a=attempt.ans[i]||[],earned=scores[j];return `<details class="card correction" ${j===0?"open":""}><summary><b>Question ${j+1}</b> <span class="tag ${earned===1?"y":earned===0.5?"half":"n"}">${fmt(earned)}/1 · ${earned===1?"Juste":earned===0.5?"Partiellement juste":a.length?"Faux":"Sans réponse"}</span> ${q.q}</summary>${questionContexts[i]?`<p class="mut">${questionContexts[i]}</p>`:""}${q.o.map((o,k)=>{const truth=q.r.includes(k),picked=a.includes(k),link=correctionPassages[i]?.[k];return `<div class="correction-option ${truth===picked&&a.length?"correct":"incorrect"}"><div><b>${String.fromCharCode(65+k)}. ${o}</b><br><span class="mut">${picked?"Cochée":"Non cochée"} · ${truth?"Vrai":"Faux"}</span></div>${link?btn("Voir dans le cours",`q-source:${i}:${k}`):'<small class="mut">Justification spécifique non disponible</small>'}</div>`}).join("")}${courseComment(i)}</details>`}).join("")}${fromHistory?btn("Retour à l’historique","history-back","p"):btn("Retour à l'accueil","home","p")}`;
+}
+let historyIndex=null;
+function historyRows(){
+ return S.hist.map((label,i)=>S.historyDetails[i]
+  ?`<button type="button" class="history-entry" data-a="history:${i}"><span>${escapeText(label)}</span><small class="history-action">Voir la correction</small></button>`
+  :`<div class="history-entry"><span>${escapeText(label)}</span><small class="mut">Détail des réponses indisponible</small></div>`
+ ).join("")||'<p class="mut">Aucune session.</p>';
+}
+
 const V={
  flagged:flaggedView,
  home(){const live=X&&!X.over;return `<div class="hero"><h2>On révise ?</h2><div class="blobs">
@@ -2504,15 +2576,16 @@ const V={
  ${q.o.map((o,k)=>{let c=a.includes(k)?"sel":"";if(X.checked)c=q.r.includes(k)?"ok":a.includes(k)?"ko":"";return `<button class="opt ${c}" data-a="pick:${k}"><kbd>${k+1}</kbd>${o}${X.checked&&q.r.includes(k)?"<em>Juste</em>":X.checked&&a.includes(k)?"<em>Faux</em>":""}</button>`}).join("")}
  ${X.checked?`<div class="card" style="margin-top:16px"><b>${good(i)?"Bonne réponse !":points(i)===0.5?"Partiellement juste":"À revoir."} · ${fmt(points(i))}/1</b><br>${courseButtons(i)}${courseComment(i)}</div>`:""}
  <div style="margin-top:12px">${X.n?btn("Précédente","prev"):""}${X.exam||X.checked?btn(X.n===X.list.length-1?"Terminer":"Suivante","next","p"):`<button class="btn p" data-a="check" ${a.length?"":"disabled"}>Valider</button>`}</div></div></div>`},
- result(){const score=total();return `<h2>Résultats</h2><div class="card"><div class="big">${(20*score/X.list.length).toFixed(1).replace(".",",")} / 20</div>${bar(100*score/X.list.length)}<p style="text-align:center">${fmt(score)} / ${X.list.length} points · ${X.list.filter(good).length} entièrement justes${X.exam?` · ${seriesNames[X.serie-1]}`:""}</p></div><h3>Correction</h3>${X.list.map((i,j)=>{const q=Q[i],a=X.ans[i]||[];return `<details class="card correction" ${j===0?"open":""}><summary><b>Question ${j+1}</b> <span class="tag ${good(i)?"y":points(i)===0.5?"half":"n"}">${fmt(points(i))}/1 · ${good(i)?"Juste":points(i)===0.5?"Partiellement juste":a.length?"Faux":"Sans réponse"}</span> ${q.q}</summary>${questionContexts[i]?`<p class="mut">${questionContexts[i]}</p>`:""}${q.o.map((o,k)=>{const truth=q.r.includes(k),picked=a.includes(k),link=correctionPassages[i]?.[k];return `<div class="correction-option ${truth===picked&&a.length?"correct":"incorrect"}"><div><b>${String.fromCharCode(65+k)}. ${o}</b><br><span class="mut">${picked?"Cochée":"Non cochée"} · ${truth?"Vrai":"Faux"}</span></div>${link?btn("Voir dans le cours",`q-source:${i}:${k}`):'<small class="mut">Justification spécifique non disponible</small>'}</div>`}).join("")}${courseComment(i)}</details>`}).join("")}${btn("Retour à l'accueil","home","p")}`},
+ result(){return quizResult(X)},
+ historyResult(){return quizResult(S.historyDetails[historyIndex],true)},
  courses:courseView,
- review(){const list=(l,t)=>`<h3>${t}</h3>${l.length?l.map(i=>`<div class="card row">${Q[i].q}${btn("Refaire","one:"+i)}</div>`).join(""):'<p class="mut">Rien pour le moment.</p>'}`;return `<h2>Mes révisions</h2><div class="backup-actions">${btn("Exporter ma progression","export-progress")}${btn("Importer ma progression","import-progress")}${btn("Réinitialiser","reset-stats")}</div><input id="backup-file" type="file" accept=".json,application/json" hidden><p id="backup-status" class="mut backup-status" role="status"></p>${dashboard()}${reviewErrors()}${list(S.star,"Questions marquées")}<h3>Historique</h3>${S.hist.map(h=>`<p>${escapeText(h)}</p>`).join("")||'<p class="mut">Aucune session.</p>'}`},
+ review(){const list=(l,t)=>`<h3>${t}</h3>${l.length?l.map(i=>`<div class="card row">${Q[i].q}${btn("Refaire","one:"+i)}</div>`).join(""):'<p class="mut">Rien pour le moment.</p>'}`;return `<h2>Mes révisions</h2><div class="backup-actions">${btn("Exporter ma progression","export-progress")}${btn("Importer ma progression","import-progress")}${btn("Réinitialiser","reset-stats")}</div><input id="backup-file" type="file" accept=".json,application/json" hidden><p id="backup-status" class="mut backup-status" role="status"></p>${dashboard()}${reviewErrors()}${list(S.star,"Questions marquées")}<h3 id="history">Historique</h3>${historyRows()}`},
  search(){return `<h2>Recherche</h2><input type="search" id="find" placeholder="Un mot du cours ou d'une question (ex. ADN)"><div id="found"></div>`}
 };
 function render(){
  app.dataset.view=view;
  app.innerHTML=V[view]();
- document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===view||(b.dataset.v==="train"&&(view==="quiz"||view==="result"))));
+ document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===view||(b.dataset.v==="train"&&(view==="quiz"||view==="result"))||(b.dataset.v==="review"&&view==="historyResult")));
 }
 function go(v){view=v;closeSide();render()}
 document.addEventListener("click",e=>{
@@ -2536,11 +2609,23 @@ document.addEventListener("click",e=>{
  if(a==="flag-source")return openQuestionSource(n,Number(y),true);
  if(a==="home")return go("home");
  if(a==="train")return go("train");
+ if(a==="history"&&S.historyDetails[n]){
+  historyIndex=n;
+  go("historyResult");
+  window.scrollTo(0,0);
+  return;
+ }
+ if(a==="history-back"){
+  go("review");
+  $("#history").scrollIntoView();
+  $(`[data-a="history:${historyIndex}"]`)?.focus({preventScroll:true});
+  return;
+ }
  if(a==="export-progress")return downloadProgress();
  if(a==="import-progress")return $("#backup-file").click();
  if(a==="cancel-import")return $("#backup-confirm").close();
  if(a==="confirm-import")return confirmProgressImport();
- if(a==="reset-stats"){if(!confirm("Réinitialiser tous les scores, statistiques, erreurs, favoris et historiques ? Cette action est irréversible."))return;stopClock();X=null;saveSession();S={wrong:[],star:[],done:{},hist:[],activity:[]};save();return go("review");}
+ if(a==="reset-stats"){if(!confirm("Réinitialiser tous les scores, statistiques, erreurs, favoris et historiques ? Cette action est irréversible."))return;stopClock();X=null;saveSession();S={wrong:[],star:[],done:{},hist:[],activity:[],historyDetails:[]};save();return go("review");}
  if(a==="all")return start(ids,false);
  if(a==="serie")return start(ids.filter(k=>Q[k].serie===n),false);
  if(a==="chap")return start(ids.filter(k=>Q[k].c===n),false);
@@ -2596,6 +2681,10 @@ document.addEventListener("keydown",e=>{
  if(e.key==="Escape"){closeSide();$("nav").classList.remove("open")}
  if(view==="quiz"&&!X.paused&&$("#side").inert&&/^[1-9]$/.test(e.key))document.querySelector(`[data-a="pick:${e.key-1}"]`)?.click();
 });
+if(!Array.isArray(S.historyDetails)){
+ S.historyDetails=recoverHistoricalExams(S.hist,S.activity);
+ if(S.historyDetails.some(Boolean))save();
+}
 render();
 </script>
 </body>
