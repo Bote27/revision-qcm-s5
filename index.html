@@ -957,9 +957,10 @@ let deadline=null;
 function restoreSession(){
  try{
   const record=JSON.parse(localStorage.getItem(sessionKey));
+  const bank=record?.flagged?flaggedBank:Q;
   if(!record||record.over||!Array.isArray(record.list)||!record.list.length||
-     !record.list.every(i=>Number.isInteger(i)&&Q[i])||
-     !Number.isInteger(record.n)||!Q[record.list[record.n]]||
+     !record.list.every(i=>Number.isInteger(i)&&bank[i])||
+     !Number.isInteger(record.n)||!bank[record.list[record.n]]||
      !record.ans||!record.validated||
      (record.exam&&(!Number.isFinite(record.leftMs)||record.leftMs<0)))return null;
   return {...record,paused:true};
@@ -1013,7 +1014,7 @@ function resumeQuiz(){
  render();
  $("#pause-quiz")?.focus();
 }
-let X=restoreSession();
+let X;
 const ids=Q.map((_,i)=>i);
 const btn=(label,act,cls="")=>`<button class="btn ${cls}" data-a="${act}">${label}</button>`;
 const correctionPassages=[
@@ -1780,10 +1781,10 @@ function openCourse(c,s,context=null){
  side.scrollTop=0;
  side.querySelector('[data-a="close"]')?.focus({preventScroll:true});
 }
-function start(list,exam,serie=null){
+function start(list,exam,serie=null,flagged=false){
  if(!list.length)return;
  stopClock();
- X={list,exam,serie,n:0,ans:{},checked:false,validated:{},left:list.length*60,leftMs:list.length*60000,paused:false,over:false};
+ X={list,exam,serie,...(flagged?{flagged}:{}),n:0,ans:{},checked:false,validated:{},left:list.length*60,leftMs:list.length*60000,paused:false,over:false};
  saveSession();
  startClock();
  go("quiz");
@@ -1795,13 +1796,25 @@ const good=i=>points(i)===1;
 const fmt=n=>String(n).replace('.',',');
 const eventPoints=e=>e.points??(e.ok?1:0);
 function record(i){if(X.validated[i])return;X.validated[i]=true;S.activity.push({at:Date.now(),i,ok:good(i),points:points(i),serie:Q[i].serie,selected:[...(X.ans[i]||[])]});S.done[i]=1;S.wrong=S.wrong.filter(x=>x!==i);if(!good(i))S.wrong.push(i);save()}
+function resultPoints(attempt,i){
+ if(!attempt.flagged)return grade(attempt.ans[i],Q[i].r);
+ const q=flaggedBank[i];
+ if(!q.r.length)return null;
+ return grade((attempt.ans[i]||[]).filter(k=>q.options[k].verdict!=="À VÉRIFIER"),q.r);
+}
 function finish(){
- if(X.over)return;stopClock();if(X.exam)X.list.filter(i=>X.ans[i]?.length).forEach(record);
- const attempt={list:[...X.list],exam:X.exam,serie:X.serie,ans:{},scores:X.list.map(points)};
+ if(X.over)return;
+ stopClock();
+ if(X.exam&&!X.flagged)X.list.filter(i=>X.ans[i]?.length).forEach(record);
+ const attempt={list:[...X.list],exam:X.exam,serie:X.serie,ans:{},scores:X.list.map(i=>resultPoints(X,i))};
+ if(X.flagged)attempt.flagged=true;
  for(const i of attempt.list)if(X.ans[i]?.length)attempt.ans[i]=[...X.ans[i]];
  const score=attempt.scores.reduce((sum,value)=>sum+value,0);
  S.historyDetails.unshift(attempt);
- S.hist.unshift(`${X.exam?"Examen · "+seriesNames[X.serie-1]:"Entraînement"} : ${fmt(score)}/${X.list.length}`);save();
+ const scored=attempt.scores.filter(value=>value!==null).length;
+ const label=X.exam?"Examen · "+examName(X.serie,X.flagged):"Entraînement";
+ S.hist.unshift(label+(scored?" : "+fmt(score)+"/"+scored:" · Sans note"));
+ save();
  X.over=true;saveSession();view="result";closeSide();render();window.scrollTo(0,0);
 }
 const flaggedQuestions=[
@@ -2158,6 +2171,29 @@ const seriesNames=[
  "Prothèse conjointe plurale",
  "Endodontie de l’adulte"
 ];
+const flaggedBank=flaggedQuestions.map(q=>({
+ ...q,o:q.options.map(o=>o.text),r:q.options.flatMap((o,k)=>o.verdict==="VRAI"?[k]:[])
+}));
+function examName(serie,flagged=false){
+ if(flagged)return serie===null?"À vérifier":"À vérifier · "+seriesNames[serie-1];
+ return seriesNames[serie-1];
+}
+function examPool(serie,flagged){
+ const bank=flagged?flaggedBank:Q;
+ return bank.flatMap((q,i)=>serie===null||q.serie===serie?[i]:[]);
+}
+function configureExam(serie,flagged){
+ const pool=examPool(serie,flagged),dialog=$("#exam-config");
+ if(!pool.length)return;
+ dialog.dataset.serie=serie??"";
+ dialog.dataset.flagged=String(flagged);
+ $("#exam-title").textContent=examName(serie,flagged);
+ const field=$("#exam-count");
+ field.max=pool.length;
+ field.value=Math.min(50,pool.length);
+ $("#exam-limit").textContent=`De 1 à ${pool.length} questions disponibles`;
+ dialog.showModal();
+}
 function flaggedOption(o,i,k){
  const tag=o.verdict==="VRAI"?"y":o.verdict==="FAUX"?"n":"";
  const link=o.link?btn("Voir dans le cours",`flag-source:${i}:${k}`):"";
@@ -2174,7 +2210,7 @@ function flaggedQuestion(q,i){
 function flaggedView(){
  const cards=[[],[],[],[],[]];
  flaggedQuestions.forEach((q,i)=>cards[q.serie-1].push(flaggedQuestion(q,i)));
- return `<h2>À vérifier</h2>${cards.map((group,i)=>`<details class="card" style="margin-top:14px"><summary>Série ${i+1} · ${seriesNames[i]} · ${group.length} questions</summary>${group.join("")}</details>`).join("")}`;
+ return `<h2>À vérifier</h2>${btn("Examen toutes matières","flag-exam","p")}${cards.map((group,i)=>`<details class="card" style="margin-top:14px"><summary>Série ${i+1} · ${seriesNames[i]} · ${group.length} questions</summary>${group.length?btn("Examen de cette matière","flag-exam:"+(i+1)):""}${group.join("")}</details>`).join("")}`;
 }
 function openFlaggedQuestion(i){
  go("flagged");
@@ -2356,18 +2392,18 @@ const backupBank=(()=>{
 })();
 let pendingBackup=null,importSelection=0;
 const isRecord=value=>value!==null&&typeof value==="object"&&!Array.isArray(value);
-const isQuestion=i=>Number.isInteger(i)&&i>=0&&i<Q.length;
-const isQuestionKey=key=>String(Number(key))===key&&isQuestion(Number(key));
+const isQuestion=(i,bank=Q)=>Number.isInteger(i)&&i>=0&&i<bank.length;
+const isQuestionKey=(key,bank=Q)=>String(Number(key))===key&&isQuestion(Number(key),bank);
 
 function requireBackup(ok,message="Le fichier de sauvegarde est incomplet ou invalide."){
  if(!ok)throw new Error(message);
 }
-function questionIds(list){
- requireBackup(Array.isArray(list)&&list.every(isQuestion)&&new Set(list).size===list.length);
+function questionIds(list,bank=Q){
+ requireBackup(Array.isArray(list)&&list.every(i=>isQuestion(i,bank))&&new Set(list).size===list.length);
  return list;
 }
-function recordedOptions(list,i){
- requireBackup(Array.isArray(list)&&list.every(k=>Number.isInteger(k)&&k>=0&&k<Q[i].o.length)&&new Set(list).size===list.length);
+function recordedOptions(list,i,bank=Q){
+ requireBackup(Array.isArray(list)&&list.every(k=>Number.isInteger(k)&&k>=0&&k<bank[i].o.length)&&new Set(list).size===list.length);
  return list;
 }
 function recoverHistoricalExams(hist,activity){
@@ -2405,21 +2441,32 @@ function recoverHistoricalExams(hist,activity){
  for(const label of labels)counts.set(label,(counts.get(label)||0)+1);
  return labels.map(label=>label&&counts.get(label)===1?matches.get(label)||null:null);
 }
+function readQuizQuestions(data){
+ const {exam,serie,flagged}=data;
+ requireBackup(flagged===undefined||(flagged===true&&exam));
+ const bank=flagged?flaggedBank:Q,list=questionIds(data.list,bank);
+ requireBackup(list.length>0&&(exam
+  ?(flagged&&serie===null)||(Number.isInteger(serie)&&list.every(i=>bank[i].serie===serie))
+  :serie===null));
+ return {bank,list};
+}
+function readQuizAnswers(ans,bank,questionSet){
+ requireBackup(isRecord(ans));
+ for(const [i,choices] of Object.entries(ans)){
+  requireBackup(isQuestionKey(i,bank)&&questionSet.has(Number(i)));
+  recordedOptions(choices,Number(i),bank);
+ }
+}
 function readHistoryDetails(data,count){
  requireBackup(Array.isArray(data)&&data.length===count);
  return data.map(attempt=>{
   if(attempt===null)return null;
   requireBackup(isRecord(attempt)&&typeof attempt.exam==="boolean");
-  const {exam,serie,ans,scores,reconstructed}=attempt,list=questionIds(attempt.list);
-  requireBackup(list.length>0&&(exam?Number.isInteger(serie)&&list.every(i=>Q[i].serie===serie):serie===null));
-  requireBackup(isRecord(ans)&&Array.isArray(scores)&&scores.length===list.length&&scores.every(value=>[0,0.5,1].includes(value)));
-  requireBackup(reconstructed===undefined||(exam&&reconstructed===true));
-  const ids=new Set(list);
-  for(const [i,choices] of Object.entries(ans)){
-   requireBackup(isQuestionKey(i)&&ids.has(Number(i)));
-   recordedOptions(choices,Number(i));
-  }
-  return {list,exam,serie,ans,scores,reconstructed};
+  const {exam,serie,ans,scores,reconstructed,flagged}=attempt,{bank,list}=readQuizQuestions(attempt);
+  requireBackup(Array.isArray(scores)&&scores.length===list.length&&scores.every(value=>[0,0.5,1].includes(value)||(flagged&&value===null)));
+  requireBackup(reconstructed===undefined||(exam&&!flagged&&reconstructed===true));
+  readQuizAnswers(ans,bank,new Set(list));
+  return {list,exam,serie,ans,scores,reconstructed,flagged};
  });
 }
 function readProgress(data){
@@ -2445,18 +2492,13 @@ function readProgress(data){
 function readBackupSession(data){
  if(data===null)return null;
  requireBackup(isRecord(data)&&data.over===false&&typeof data.exam==="boolean"&&typeof data.checked==="boolean");
- const {exam,serie,n,ans,validated,leftMs,checked}=data,list=questionIds(data.list);
+ const {exam,serie,n,ans,validated,leftMs,checked,flagged}=data,{bank,list}=readQuizQuestions(data);
  requireBackup(Number.isInteger(n)&&n>=0&&n<list.length);
- requireBackup(exam?Number.isInteger(serie)&&list.every(i=>Q[i].serie===serie):serie===null);
  requireBackup(Number.isFinite(leftMs)&&leftMs>=0&&leftMs<=list.length*60000);
  const sessionIds=new Set(list);
- requireBackup(isRecord(ans)&&isRecord(validated));
- for(const [i,choices] of Object.entries(ans)){
-  requireBackup(isQuestionKey(i)&&sessionIds.has(Number(i)));
-  recordedOptions(choices,Number(i));
- }
- requireBackup(Object.entries(validated).every(([i,value])=>isQuestionKey(i)&&sessionIds.has(Number(i))&&value===true));
- return {list,exam,serie,n,ans,checked,validated,leftMs,left:Math.ceil(leftMs/1000),over:false,paused:true};
+ readQuizAnswers(ans,bank,sessionIds);
+ requireBackup(isRecord(validated)&&Object.entries(validated).every(([i,value])=>isQuestionKey(i,bank)&&sessionIds.has(Number(i))&&value===true));
+ return {list,exam,serie,n,ans,checked,validated,leftMs,left:Math.ceil(leftMs/1000),over:false,paused:true,flagged};
 }
 function parseBackup(text){
  let data;
@@ -2549,9 +2591,44 @@ function confirmProgressImport(){
 }
 
 function quizResult(attempt,fromHistory=false){
- const scores=attempt.scores||attempt.list.map(i=>grade(attempt.ans[i],Q[i].r));
- const score=scores.reduce((sum,value)=>sum+value,0);
- return `<h2>Résultats</h2><div class="card"><div class="big">${(20*score/attempt.list.length).toFixed(1).replace(".",",")} / 20</div>${bar(100*score/attempt.list.length)}<p style="text-align:center">${fmt(score)} / ${attempt.list.length} points · ${scores.filter(value=>value===1).length} entièrement justes${attempt.exam?` · ${seriesNames[attempt.serie-1]}`:""}</p></div>${attempt.reconstructed?'<p class="mut">Correction reconstituée à partir des réponses enregistrées.</p>':""}<h3>Correction</h3>${attempt.list.map((i,j)=>{const q=Q[i],a=attempt.ans[i]||[],earned=scores[j];return `<details class="card correction" ${j===0?"open":""}><summary><b>Question ${j+1}</b> <span class="tag ${earned===1?"y":earned===0.5?"half":"n"}">${fmt(earned)}/1 · ${earned===1?"Juste":earned===0.5?"Partiellement juste":a.length?"Faux":"Sans réponse"}</span> ${q.q}</summary>${questionContexts[i]?`<p class="mut">${questionContexts[i]}</p>`:""}${q.o.map((o,k)=>{const truth=q.r.includes(k),picked=a.includes(k),link=correctionPassages[i]?.[k];return `<div class="correction-option ${truth===picked&&a.length?"correct":"incorrect"}"><div><b>${String.fromCharCode(65+k)}. ${o}</b><br><span class="mut">${picked?"Cochée":"Non cochée"} · ${truth?"Vrai":"Faux"}</span></div>${link?btn("Voir dans le cours",`q-source:${i}:${k}`):'<small class="mut">Justification spécifique non disponible</small>'}</div>`}).join("")}${courseComment(i)}</details>`}).join("")}${fromHistory?btn("Retour à l’historique","history-back","p"):btn("Retour à l'accueil","home","p")}`;
+ const flagged=attempt.flagged,bank=flagged?flaggedBank:Q;
+ const scores=attempt.scores||attempt.list.map(i=>resultPoints(attempt,i));
+ const score=scores.reduce((sum,value)=>sum+(value??0),0);
+ const scored=scores.filter(value=>value!==null).length,unscored=attempt.list.length-scored;
+ const full=scores.filter(value=>value===1).length;
+ const recap=scored?`${fmt(score)} / ${scored} points · ${full} ${flagged?"justes sur les réponses confirmées":"entièrement justes"}`:`${attempt.list.length} questions`;
+ const back=fromHistory?btn("Retour à l’historique","history-back","p")
+  :flagged?btn("Retour aux questions à vérifier","flagged-list","p"):btn("Retour à l'accueil","home","p");
+ const correction=attempt.list.map((i,j)=>{
+  const q=bank[i],a=attempt.ans[i]||[],earned=scores[j];
+  const context=flagged?q.context:questionContexts[i];
+  const state=earned===1?"Juste":earned===0.5?"Partiellement juste":a.length?"Faux":"Sans réponse";
+  const options=q.o.map((o,k)=>{
+   const option=flagged?q.options[k]:null,uncertain=option?.verdict==="À VÉRIFIER";
+   const truth=q.r.includes(k),picked=a.includes(k),link=flagged?option.link:correctionPassages[i]?.[k];
+   const style=uncertain?"":truth===picked&&a.length?"correct":"incorrect";
+   const verdict=uncertain?"À vérifier":truth?"Vrai":"Faux";
+   return `<div class="correction-option ${style}">
+    <div><b>${option?.label??String.fromCharCode(65+k)}. ${o}</b><br>
+     <span class="mut">${picked?"Cochée":"Non cochée"} · ${verdict}</span>
+     ${option?.ref?`<br><small class="mut">${option.ref}</small>`:""}
+    </div>
+    ${link?btn("Voir dans le cours",`${flagged?"flag-source":"q-source"}:${i}:${k}`):'<small class="mut">Justification spécifique non disponible</small>'}
+   </div>`;
+  }).join("");
+  const comment=flagged?`${q.why?`<p>${q.why}</p>`:""}${q.notes.map(note=>`<p class="mut">${note}</p>`).join("")}`:courseComment(i);
+  return `<details class="card correction" ${j===0?"open":""}>
+   <summary><b>Question ${j+1}</b> <span class="tag ${earned===1?"y":earned===0.5?"half":earned===null?"":"n"}">${earned===null?"Non notée":`${fmt(earned)}/1 · ${state}`}</span> ${q.q}</summary>
+   ${context?`<p class="mut">${context}</p>`:""}${options}${comment}
+  </details>`;
+ }).join("");
+ return `<h2>Résultats</h2><div class="card">
+  <div class="big">${scored?(20*score/scored).toFixed(1).replace(".",",")+" / 20":"Sans note"}</div>
+  ${scored?bar(100*score/scored):""}
+  <p style="text-align:center">${recap}${attempt.exam?` · ${examName(attempt.serie,flagged)}`:""}</p>
+  ${flagged?`<p class="mut" style="text-align:center">${scored?"Note indicative. ":""}Les propositions à vérifier sont ignorées dans le calcul.${unscored?` ${unscored}/${attempt.list.length} questions sans réponse vraie confirmée.`:""}</p>`:""}
+ </div>${attempt.reconstructed?'<p class="mut">Correction reconstituée à partir des réponses enregistrées.</p>':""}
+ <h3>Correction</h3>${correction}${back}`;
 }
 let historyIndex=null;
 function historyRows(){
@@ -2570,8 +2647,8 @@ const V={
  progress(){return `<h2>Progression</h2><div class="grid">${COURS.map((c,k)=>{const p=pct(ids.filter(i=>Q[i].c===k));return `<div class="card">${c.t}${bar(p)}<span class="mut">${p} %</span></div>`}).join("")}</div>`},
  train(){return `<h2>S'entraîner</h2><h3>Par série</h3><div class="grid">${[1,2,3,4,5].map(n=>{const l=ids.filter(i=>Q[i].serie===n);return `<div class="card">Série ${n}<br><b>${seriesNames[n-1]}</b><br><span class="mut">${l.length?l.length+" questions":"à importer"}</span><br>${l.length?btn("Lancer","serie:"+n,"p")+btn("Examen","exam:"+n):""}</div>`}).join("")}</div>
  <h3>Par chapitre</h3>${trainingTree()}<h3>Autres modes</h3>${btn("Série aléatoire","random")}`},
- quiz(){const i=X.list[X.n],q=Q[i],a=X.ans[i]||[];return `<div class="quiz-stage ${X.paused?"is-paused":""}">${X.paused?`<section class="card pause-panel" aria-label="QCM en pause"><h3>QCM en pause</h3><button class="btn p" id="resume-quiz" data-a="unpause">Reprendre</button></section>`:""}<div class="quiz-content" ${X.paused?'inert aria-hidden="true"':""}><div class="row"><span class="mut">Question ${X.n+1} / ${X.list.length}${X.exam?` · <b id="clock">${clock()}</b>`:""}</span><div class="quiz-controls">${btn(S.star.includes(i)?"Marquée":"Marquer","star:"+i)}<button class="btn" id="pause-quiz" data-a="pause">Pause</button></div></div>${bar(100*(X.n+1)/X.list.length)}${X.exam?`<p class="mut">${seriesNames[X.serie-1]} · ${X.list.filter(k=>X.ans[k]?.length).length}/${X.list.length} répondues</p><div class="examnav">${X.list.map((k,j)=>`<button class="${X.ans[k]?.length?"answered":""} ${j===X.n?"current":""}" data-a="jump:${j}">${j+1}</button>`).join("")}</div>`:""}
- ${questionContexts[i]?`<p class="mut">${questionContexts[i]}</p>`:""}
+ quiz(){const i=X.list[X.n],q=(X.flagged?flaggedBank:Q)[i],a=X.ans[i]||[],context=X.flagged?q.context:questionContexts[i];return `<div class="quiz-stage ${X.paused?"is-paused":""}">${X.paused?`<section class="card pause-panel" aria-label="QCM en pause"><h3>QCM en pause</h3><button class="btn p" id="resume-quiz" data-a="unpause">Reprendre</button></section>`:""}<div class="quiz-content" ${X.paused?'inert aria-hidden="true"':""}><div class="row"><span class="mut">Question ${X.n+1} / ${X.list.length}${X.exam?` · <b id="clock">${clock()}</b>`:""}</span><div class="quiz-controls">${X.flagged?"":btn(S.star.includes(i)?"Marquée":"Marquer","star:"+i)}<button class="btn" id="pause-quiz" data-a="pause">Pause</button></div></div>${bar(100*(X.n+1)/X.list.length)}${X.exam?`<p class="mut">${examName(X.serie,X.flagged)} · ${X.list.filter(k=>X.ans[k]?.length).length}/${X.list.length} répondues</p><div class="examnav">${X.list.map((k,j)=>`<button class="${X.ans[k]?.length?"answered":""} ${j===X.n?"current":""}" data-a="jump:${j}">${j+1}</button>`).join("")}</div>`:""}
+ ${context?`<p class="mut">${context}</p>`:""}
  <h3>${q.q}</h3>
  ${q.o.map((o,k)=>{let c=a.includes(k)?"sel":"";if(X.checked)c=q.r.includes(k)?"ok":a.includes(k)?"ko":"";return `<button class="opt ${c}" data-a="pick:${k}"><kbd>${k+1}</kbd>${o}${X.checked&&q.r.includes(k)?"<em>Juste</em>":X.checked&&a.includes(k)?"<em>Faux</em>":""}</button>`}).join("")}
  ${X.checked?`<div class="card" style="margin-top:16px"><b>${good(i)?"Bonne réponse !":points(i)===0.5?"Partiellement juste":"À revoir."} · ${fmt(points(i))}/1</b><br>${courseButtons(i)}${courseComment(i)}</div>`:""}
@@ -2585,7 +2662,7 @@ const V={
 function render(){
  app.dataset.view=view;
  app.innerHTML=V[view]();
- document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===view||(b.dataset.v==="train"&&(view==="quiz"||view==="result"))||(b.dataset.v==="review"&&view==="historyResult")));
+ document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===view||(b.dataset.v===(X?.flagged?"flagged":"train")&&(view==="quiz"||view==="result"))||(b.dataset.v==="review"&&view==="historyResult")));
 }
 function go(v){view=v;closeSide();render()}
 document.addEventListener("click",e=>{
@@ -2630,7 +2707,9 @@ document.addEventListener("click",e=>{
  if(a==="serie")return start(ids.filter(k=>Q[k].serie===n),false);
  if(a==="chap")return start(ids.filter(k=>Q[k].c===n),false);
  if(a==="random")return start([...ids].sort(()=>Math.random()-.5),false);
- if(a==="exam"){const pool=ids.filter(k=>Q[k].serie===n);const d=$("#exam-config");d.dataset.serie=n;$("#exam-title").textContent=seriesNames[n-1];const field=$("#exam-count");field.max=pool.length;field.value=Math.min(50,pool.length);$("#exam-limit").textContent=`De 1 à ${pool.length} questions disponibles`;d.showModal();return;}
+ if(a==="exam")return configureExam(n,false);
+ if(a==="flag-exam")return configureExam(x===undefined?null:n,true);
+ if(a==="flagged-list")return go("flagged");
  if(a==="exam-cancel")return $("#exam-config").close();
  if(a==="jump"&&X.exam){X.n=n;saveSession();return render()}
  if(a==="errors")return S.wrong.length?start([...S.wrong],false):go("review");
@@ -2647,7 +2726,15 @@ document.addEventListener("click",e=>{
  saveSession();
  render();
 });
-$("#exam-form").addEventListener("submit",e=>{e.preventDefault();const d=$("#exam-config"),n=Number(d.dataset.serie),pool=ids.filter(k=>Q[k].serie===n),count=Number($("#exam-count").value);if(!Number.isInteger(count)||count<1||count>pool.length)return;d.close();start(shuffle(pool).slice(0,count),true,n);window.scrollTo(0,0);});
+$("#exam-form").addEventListener("submit",e=>{
+ e.preventDefault();
+ const d=$("#exam-config"),flagged=d.dataset.flagged==="true",serie=d.dataset.serie===""?null:Number(d.dataset.serie);
+ const pool=examPool(serie,flagged),count=Number($("#exam-count").value);
+ if(!Number.isInteger(count)||count<1||count>pool.length)return;
+ d.close();
+ start(shuffle(pool).slice(0,count),true,serie,flagged);
+ window.scrollTo(0,0);
+});
 document.addEventListener("input",e=>{
  if(e.target.id==="course-query")return filterCourses();
  if(e.target.id!=="find")return;
@@ -2681,6 +2768,7 @@ document.addEventListener("keydown",e=>{
  if(e.key==="Escape"){closeSide();$("nav").classList.remove("open")}
  if(view==="quiz"&&!X.paused&&$("#side").inert&&/^[1-9]$/.test(e.key))document.querySelector(`[data-a="pick:${e.key-1}"]`)?.click();
 });
+X=restoreSession();
 if(!Array.isArray(S.historyDetails)){
  S.historyDetails=recoverHistoricalExams(S.hist,S.activity);
  if(S.historyDetails.some(Boolean))save();
