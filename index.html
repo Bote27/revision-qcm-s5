@@ -129,6 +129,10 @@ body.side main{width:calc(100% - 440px);margin-left:0;margin-right:440px}
 .history-entry{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 16px;width:100%;padding:12px 0;text-align:left;font:inherit;color:inherit;background:none;border:0;border-bottom:1px solid var(--line)}
 button.history-entry{cursor:pointer}button.history-entry .history-action{text-decoration:underline;text-underline-offset:3px}
 .history-entry small{font-size:.9em}
+.btn.question-marked,.tag.question-marked,.examnav button.question-marked{background:#e5d9fb;color:#492879}
+.examnav button.question-marked{position:relative}
+.examnav button.question-marked::after{content:"";position:absolute;top:3px;right:3px;width:5px;height:5px;border-radius:50%;background:currentColor}
+.examnav button.question-marked.answered{box-shadow:inset 0 -3px #408161}
 </style>
 </head>
 <body>
@@ -1016,6 +1020,9 @@ function resumeQuiz(){
 }
 let X;
 const ids=Q.map((_,i)=>i);
+function markedQuestions(flagged){
+ return flagged?(S.flaggedStar??[]):S.star;
+}
 const btn=(label,act,cls="")=>`<button class="btn ${cls}" data-a="${act}">${label}</button>`;
 const correctionPassages=[
  [null,null,[4,0],[4,0],[4,1]],
@@ -2492,7 +2499,7 @@ function readHistoryDetails(data,count){
 }
 function readProgress(data){
  requireBackup(isRecord(data));
- const {wrong,star,done,hist,activity}=data;
+ const {wrong,star,flaggedStar=[],done,hist,activity}=data;
  requireBackup(isRecord(done)&&Object.entries(done).every(([i,value])=>isQuestionKey(i)&&value===1));
  requireBackup(Array.isArray(hist)&&hist.every(item=>typeof item==="string"));
  requireBackup(Array.isArray(activity));
@@ -2508,7 +2515,7 @@ function readProgress(data){
  });
  const historyDetails=data.historyDetails===undefined
   ?recoverHistoricalExams(hist,attempts):readHistoryDetails(data.historyDetails,hist.length);
- return {wrong:questionIds(wrong),star:questionIds(star),done,hist,activity:attempts,historyDetails};
+ return {wrong:questionIds(wrong),star:questionIds(star),flaggedStar:questionIds(flaggedStar,flaggedBank),done,hist,activity:attempts,historyDetails};
 }
 function readBackupSession(data){
  if(data===null)return null;
@@ -2613,6 +2620,8 @@ function confirmProgressImport(){
 
 function quizResult(attempt,fromHistory=false){
  const flagged=attempt.flagged,bank=flagged?flaggedBank:Q;
+ const marked=new Set(markedQuestions(flagged));
+ const markCount=attempt.list.filter(i=>marked.has(i)).length;
  const scores=attempt.scores||attempt.list.map(i=>resultPoints(attempt,i));
  const score=scores.reduce((sum,value)=>sum+(value??0),0);
  const scored=scores.filter(value=>value!==null).length,unscored=attempt.list.length-scored;
@@ -2641,14 +2650,14 @@ function quizResult(attempt,fromHistory=false){
   }).join("");
   const comment=flagged?`${driveCorrectionInfo(q.serie,official)}${q.why?`<p>${q.why}</p>`:""}${q.notes.map(note=>`<p class="mut">${note}</p>`).join("")}`:courseComment(i);
   return `<details class="card correction" ${j===0?"open":""}>
-   <summary><b>Question ${j+1}</b> <span class="tag ${earned===1?"y":earned===0.5?"half":earned===null?"":"n"}">${earned===null?"Non notée":`${fmt(earned)}/1 · ${state}`}</span> ${q.q}</summary>
+   <summary><b>Question ${j+1}</b> <span class="tag ${earned===1?"y":earned===0.5?"half":earned===null?"":"n"}">${earned===null?"Non notée":`${fmt(earned)}/1 · ${state}`}</span> ${marked.has(i)?'<span class="tag question-marked">Marquée</span>':""} ${q.q}</summary>
    ${context?`<p class="mut">${context}</p>`:""}${options}${comment}
   </details>`;
  }).join("");
  return `<h2>Résultats</h2><div class="card">
   <div class="big">${scored?(20*score/scored).toFixed(1).replace(".",",")+" / 20":"Sans note"}</div>
   ${scored?bar(100*score/scored):""}
-  <p style="text-align:center">${recap}${attempt.exam?` · ${examName(attempt.serie,flagged)}`:""}</p>
+  <p style="text-align:center">${recap}${attempt.exam?` · ${examName(attempt.serie,flagged)}`:""}${markCount?` · ${markCount} ${markCount===1?"question marquée":"questions marquées"}`:""}</p>
   ${flagged?`<p class="mut" style="text-align:center">${scored?"Note indicative. ":""}Les propositions à vérifier sont ignorées dans le calcul.${unscored?` ${unscored}/${attempt.list.length} questions sans réponse vraie confirmée.`:""}</p>`:""}
  </div>${usesPreviousScore?`<p class="mut">Les points sont ceux enregistrés à la fin de la tentative. Le détail affiche le corrigé actuel.</p>`:""}${attempt.reconstructed?'<p class="mut">Correction reconstituée à partir des réponses enregistrées.</p>':""}
  <h3>Correction</h3>${correction}${back}`;
@@ -2661,6 +2670,22 @@ function historyRows(){
  ).join("")||'<p class="mut">Aucune session.</p>';
 }
 
+function markedReview(){
+ const rows=[
+  ...S.star.map(i=>`<div class="card row">${Q[i].q}${btn("Refaire","one:"+i)}</div>`),
+  ...markedQuestions(true).map(i=>`<div class="card row">${flaggedBank[i].q}${btn("Voir la question","flagged:"+i)}</div>`)
+ ];
+ return `<h3>Questions marquées</h3>${rows.join("")||'<p class="mut">Rien pour le moment.</p>'}`;
+}
+function examNavigation(session,marked){
+ return `<div class="examnav" role="group" aria-label="Navigation des questions">${session.list.map((i,j)=>{
+  const answered=!!session.ans[i]?.length,current=j===session.n,isMarked=marked.has(i);
+  const classes=[answered?"answered":"",current?"current":"",isMarked?"question-marked":""].filter(Boolean).join(" ");
+  const label=`Question ${j+1}${isMarked?", marquée":""}${answered?", répondue":""}`;
+  return `<button class="${classes}" aria-label="${label}"${current?' aria-current="step"':""} data-a="jump:${j}">${j+1}</button>`;
+ }).join("")}</div>`;
+}
+
 const V={
  flagged:flaggedView,
  home(){const live=X&&!X.over;return `<div class="hero"><h2>On révise ?</h2><div class="blobs">
@@ -2670,7 +2695,9 @@ const V={
  progress(){return `<h2>Progression</h2><div class="grid">${COURS.map((c,k)=>{const p=pct(ids.filter(i=>Q[i].c===k));return `<div class="card">${c.t}${bar(p)}<span class="mut">${p} %</span></div>`}).join("")}</div>`},
  train(){return `<h2>S'entraîner</h2><h3>Par série</h3><div class="grid">${[1,2,3,4,5].map(n=>{const l=ids.filter(i=>Q[i].serie===n);return `<div class="card">Série ${n}<br><b>${seriesNames[n-1]}</b><br><span class="mut">${l.length?l.length+" questions":"à importer"}</span><br>${l.length?btn("Lancer","serie:"+n,"p")+btn("Examen","exam:"+n):""}</div>`}).join("")}</div>
  <h3>Par chapitre</h3>${trainingTree()}<h3>Autres modes</h3>${btn("Série aléatoire","random")}`},
- quiz(){const i=X.list[X.n],q=(X.flagged?flaggedBank:Q)[i],a=X.ans[i]||[],context=X.flagged?q.context:questionContexts[i];return `<div class="quiz-stage ${X.paused?"is-paused":""}">${X.paused?`<section class="card pause-panel" aria-label="QCM en pause"><h3>QCM en pause</h3><button class="btn p" id="resume-quiz" data-a="unpause">Reprendre</button></section>`:""}<div class="quiz-content" ${X.paused?'inert aria-hidden="true"':""}><div class="row"><span class="mut">Question ${X.n+1} / ${X.list.length}${X.exam?` · <b id="clock">${clock()}</b>`:""}</span><div class="quiz-controls">${X.flagged?"":btn(S.star.includes(i)?"Marquée":"Marquer","star:"+i)}<button class="btn" id="pause-quiz" data-a="pause">Pause</button></div></div>${bar(100*(X.n+1)/X.list.length)}${X.exam?`<p class="mut">${examName(X.serie,X.flagged)} · ${X.list.filter(k=>X.ans[k]?.length).length}/${X.list.length} répondues</p><div class="examnav">${X.list.map((k,j)=>`<button class="${X.ans[k]?.length?"answered":""} ${j===X.n?"current":""}" data-a="jump:${j}">${j+1}</button>`).join("")}</div>`:""}
+ quiz(){const i=X.list[X.n],q=(X.flagged?flaggedBank:Q)[i],a=X.ans[i]||[],context=X.flagged?q.context:questionContexts[i];
+ const marked=new Set(markedQuestions(X.flagged)),isMarked=marked.has(i);
+ return `<div class="quiz-stage ${X.paused?"is-paused":""}">${X.paused?`<section class="card pause-panel" aria-label="QCM en pause"><h3>QCM en pause</h3><button class="btn p" id="resume-quiz" data-a="unpause">Reprendre</button></section>`:""}<div class="quiz-content" ${X.paused?'inert aria-hidden="true"':""}><div class="row"><span class="mut">Question ${X.n+1} / ${X.list.length}${X.exam?` · <b id="clock">${clock()}</b>`:""}</span><div class="quiz-controls"><button type="button" class="btn${isMarked?" question-marked":""}" id="mark-question" data-a="star" aria-label="Marquer la question" aria-pressed="${isMarked}">${isMarked?"Marquée":"Marquer"}</button><button class="btn" id="pause-quiz" data-a="pause">Pause</button></div></div>${bar(100*(X.n+1)/X.list.length)}${X.exam?`<p class="mut">${examName(X.serie,X.flagged)} · ${X.list.filter(k=>X.ans[k]?.length).length}/${X.list.length} répondues</p>${examNavigation(X,marked)}`:""}
  ${context?`<p class="mut">${context}</p>`:""}
  <h3>${q.q}</h3>
  ${q.o.map((o,k)=>{let c=a.includes(k)?"sel":"";if(X.checked)c=q.r.includes(k)?"ok":a.includes(k)?"ko":"";return `<button class="opt ${c}" data-a="pick:${k}"><kbd>${k+1}</kbd>${o}${X.checked&&q.r.includes(k)?"<em>Juste</em>":X.checked&&a.includes(k)?"<em>Faux</em>":""}</button>`}).join("")}
@@ -2679,7 +2706,7 @@ const V={
  result(){return quizResult(X)},
  historyResult(){return quizResult(S.historyDetails[historyIndex],true)},
  courses:courseView,
- review(){const list=(l,t)=>`<h3>${t}</h3>${l.length?l.map(i=>`<div class="card row">${Q[i].q}${btn("Refaire","one:"+i)}</div>`).join(""):'<p class="mut">Rien pour le moment.</p>'}`;return `<h2>Mes révisions</h2><div class="backup-actions">${btn("Exporter ma progression","export-progress")}${btn("Importer ma progression","import-progress")}${btn("Réinitialiser","reset-stats")}</div><input id="backup-file" type="file" accept=".json,application/json" hidden><p id="backup-status" class="mut backup-status" role="status"></p>${dashboard()}${reviewErrors()}${list(S.star,"Questions marquées")}<h3 id="history">Historique</h3>${historyRows()}`},
+ review(){return `<h2>Mes révisions</h2><div class="backup-actions">${btn("Exporter ma progression","export-progress")}${btn("Importer ma progression","import-progress")}${btn("Réinitialiser","reset-stats")}</div><input id="backup-file" type="file" accept=".json,application/json" hidden><p id="backup-status" class="mut backup-status" role="status"></p>${dashboard()}${reviewErrors()}${markedReview()}<h3 id="history">Historique</h3>${historyRows()}`},
  search(){return `<h2>Recherche</h2><input type="search" id="find" placeholder="Un mot du cours ou d'une question (ex. ADN)"><div id="found"></div>`}
 };
 function render(){
@@ -2739,7 +2766,14 @@ document.addEventListener("click",e=>{
  if(a==="progress")return go("progress");
  if(a==="one")return start([n],false);
  if(a==="resume"){if(X?.paused){view="quiz";return resumeQuiz();}return go("quiz");}
- if(a==="star"){S.star=S.star.includes(n)?S.star.filter(k=>k!==n):[...S.star,n];save()}
+ if(a==="star"&&view==="quiz"){
+  const marks=markedQuestions(X.flagged);
+  S[X.flagged?"flaggedStar":"star"]=marks.includes(i)?marks.filter(k=>k!==i):[...marks,i];
+  save();
+  render();
+  $("#mark-question")?.focus({preventScroll:true});
+  return;
+ }
  if(a==="pick"&&!X.checked){const s=X.ans[i]||[];X.ans[i]=s.includes(n)?s.filter(k=>k!==n):[...s,n]}
  if(a==="check"&&!X.exam&&!X.checked){X.checked=true;record(i)}
  if(a==="prev"||a==="next"){
