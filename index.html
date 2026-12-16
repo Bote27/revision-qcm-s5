@@ -134,6 +134,7 @@ button.history-entry{cursor:pointer}button.history-entry .history-action{text-de
 .examnav button.question-marked::after{content:"";position:absolute;top:3px;right:3px;width:5px;height:5px;border-radius:50%;background:currentColor}
 .examnav button.question-marked.answered{box-shadow:inset 0 -3px #408161}
 #exam-unseen-label{margin-top:14px}#exam-unseen-label:not([hidden]){display:flex;align-items:center;gap:8px}#exam-unseen{accent-color:var(--ink)}
+#brief-scope{display:block;width:100%;margin:6px 0 14px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);font:inherit;color:var(--ink)}
 </style>
 </head>
 <body>
@@ -159,9 +160,11 @@ button.history-entry{cursor:pointer}button.history-entry .history-action{text-de
 </dialog>
 <dialog id="brief" aria-labelledby="brief-title">
  <h2 id="brief-title">Fiche à demander à ChatGPT</h2>
+ <label for="brief-scope">Matière</label>
+ <select id="brief-scope"></select>
  <p class="mut">Copie le texte ci-dessous puis colle-le dans ChatGPT.</p>
  <textarea id="brief-text" readonly aria-label="Texte à copier"></textarea>
- <div class="brief-actions"><button class="btn p" data-a="copy-brief">Copier le texte</button><button class="btn" data-a="close-brief">Fermer</button></div>
+ <div class="brief-actions"><button class="btn p" id="brief-copy" data-a="copy-brief">Copier le texte</button><button class="btn" data-a="close-brief">Fermer</button></div>
  <p id="brief-status" class="mut" role="status"></p>
 </dialog>
 <dialog id="exam-config" aria-labelledby="exam-title"><form id="exam-form"><h3 id="exam-title"></h3><label for="exam-count">Nombre de questions</label><input id="exam-count" type="number" min="1" step="1" required><label id="exam-unseen-label" hidden><input type="checkbox" id="exam-unseen"> Questions jamais vues</label><p class="mut" id="exam-limit" role="status"></p><p class="mut">Une minute par question.</p><button type="button" class="btn" data-a="exam-cancel">Annuler</button><button type="submit" class="btn p" id="exam-start">Commencer l’examen</button></form></dialog>
@@ -2354,11 +2357,11 @@ function filterCourses(){
  $("#course-results").innerHTML=count?`<p class="mut" role="status">${count} passage${count>1?"s":""}</p>${sections.map(({course,c,matches})=>`<section class="card course-results"><h3>${course.t}</h3>${matches.map(({s,heading,excerpt})=>`<div class="course-result"><div><b>${heading}</b>${passageRef(c,s)?`<small class="mut"> · ${passageRef(c,s)}</small>`:""}<p>${escapeText(plainText(excerpt).slice(0,175))}${plainText(excerpt).length>175?"…":""}</p></div>${btn("Ouvrir",`see:${c}:${s}`)}</div>`).join("")}</section>`).join("")}`:'<p class="mut" role="status">Aucun passage trouvé.</p>';
 }
 
-function errorGroups(){
+function errorGroups(serie=null){
  const groups=new Map();
  for(const i of S.wrong){
   const question=Q[i];
-  if(!question)continue;
+  if(!question||(serie!==null&&question.serie!==serie))continue;
   if(!groups.has(question.c))groups.set(question.c,[]);
   groups.get(question.c).push(i);
  }
@@ -2369,16 +2372,17 @@ function reviewErrors(){
  if(!groups.length)return '<h3>Questions ratées</h3><p class="mut">Rien pour le moment.</p>';
  return `<h3>Questions ratées</h3><div class="review-actions">${btn("Demander une fiche à ChatGPT","error-brief","p")}</div>${groups.map(([c,questions])=>`<details class="card tree error-course"><summary><span><b>${COURS[c].t}</b><br><small class="mut">${questions.length} question${questions.length>1?"s":""}</small></span></summary><div class="branch">${btn("Préparer une fiche pour ce cours","error-brief:"+c)}${questions.map(i=>`<div class="chapter row error-item"><span>${Q[i].q}</span>${btn("Refaire","one:"+i)}</div>`).join("")}</div></details>`).join("")}`;
 }
-function makeErrorBrief(courseIndex){
+function makeErrorBrief(courseIndex,serie=null){
+ const groups=errorGroups(serie).filter(([c])=>courseIndex===null||c===courseIndex);
+ if(!groups.length)return "";
  const lastAttempt=new Map(S.activity.map(event=>[event.i,event]));
  const lines=[
-  "Prépare en français une fiche de révision d’odontologie à partir de mes erreurs de QCM ci-dessous.",
+  serie===null?"Prépare en français une fiche de révision d’odontologie à partir de mes erreurs de QCM ci-dessous.":`Prépare en français une fiche de révision sur cette matière uniquement. Matière : ${seriesNames[serie-1]}. Appuie-toi sur mes erreurs de QCM ci-dessous.`,
   "Regroupe les notions par cours. Explique les choix faux que j’ai cochés et les bonnes réponses que j’ai oubliées quand mes choix sont indiqués.",
   "Quand mes choix ne sont pas renseignés, explique simplement la réponse attendue. Appuie-toi sur les extraits ou le commentaire fourni et signale les cas où il manque une justification.",
   ""
  ];
- for(const [c,questions] of errorGroups()){
-  if(courseIndex!==null&&c!==courseIndex)continue;
+ for(const [c,questions] of groups){
   lines.push("## "+plainText(COURS[c].t));
   for(const i of questions){
    const q=Q[i],attempt=lastAttempt.get(i),choices=attempt?.selected;
@@ -2412,9 +2416,23 @@ function makeErrorBrief(courseIndex){
  }
  return lines.join("\n");
 }
+function updateErrorBrief(){
+ const scope=$("#brief-scope").value;
+ const courseIndex=scope.startsWith("course:")?Number(scope.split(":")[1]):null;
+ const serie=scope.startsWith("serie:")?Number(scope.split(":")[1]):null;
+ const brief=makeErrorBrief(courseIndex,serie);
+ $("#brief-text").value=brief;
+ $("#brief-copy").disabled=!brief;
+ $("#brief-status").textContent=brief?"":"Aucune erreur enregistrée pour cette sélection.";
+}
 function showErrorBrief(courseIndex){
- $("#brief-text").value=makeErrorBrief(courseIndex);
- $("#brief-status").textContent="";
+ const select=$("#brief-scope");
+ const all='<option value="all">Toutes les matières</option>';
+ const subjects=seriesNames.map((name,k)=>`<option value="serie:${k+1}">${escapeText(name)}</option>`).join("");
+ const course=courseIndex===null?"":`<option value="course:${courseIndex}">Cours · ${escapeText(plainText(COURS[courseIndex].t))}</option>`;
+ select.innerHTML=all+subjects+course;
+ select.value=courseIndex===null?"all":"course:"+courseIndex;
+ updateErrorBrief();
  $("#brief").showModal();
 }
 async function copyErrorBrief(){
@@ -2826,6 +2844,7 @@ document.addEventListener("click",e=>{
  saveSession();
  render();
 });
+$("#brief-scope").addEventListener("change",updateErrorBrief);
 $("#exam-unseen").addEventListener("change",updateExamLimit);
 $("#exam-form").addEventListener("submit",e=>{
  e.preventDefault();
