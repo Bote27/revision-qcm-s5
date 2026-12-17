@@ -136,6 +136,12 @@ button.history-entry{cursor:pointer}button.history-entry .history-action{text-de
 #exam-unseen-label{margin-top:14px}#exam-unseen-label:not([hidden]){display:flex;align-items:center;gap:8px}#exam-unseen{accent-color:var(--ink)}
 #brief-scope{display:block;width:100%;margin:6px 0 14px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);font:inherit;color:var(--ink)}
 .correction-drive-source{margin:12px 0 0}
+.quiz-option-row{display:flex;align-items:stretch;gap:8px;margin-top:12px}
+.quiz-option-row .opt{flex:1;min-width:0;margin-top:0}
+.option-mark-toggle{display:grid;place-items:center;width:44px;flex:none;border:1px solid var(--line);border-radius:12px;background:var(--card);cursor:pointer}
+.option-mark-toggle:has(input:checked){background:#e5d9fb;color:#492879;border-color:#aa91cf}
+.option-mark-toggle input{width:18px;height:18px;margin:0;accent-color:#674099;cursor:pointer}
+.marked-propositions{margin:8px 0 0;padding-left:20px}
 </style>
 </head>
 <body>
@@ -1027,6 +1033,9 @@ let X;
 const ids=Q.map((_,i)=>i);
 function markedQuestions(flagged){
  return flagged?(S.flaggedStar??[]):S.star;
+}
+function markedPropositions(i,flagged){
+ return S[flagged?"flaggedOptionMarks":"optionMarks"]?.[i]??[];
 }
 const btn=(label,act,cls="")=>`<button class="btn ${cls}" data-a="${act}">${label}</button>`;
 const correctionPassages=[
@@ -2552,9 +2561,17 @@ function readHistoryDetails(data,count){
   return {list,exam,serie,ans,scores,reconstructed,flagged};
  });
 }
+function readOptionMarks(marks,bank){
+ requireBackup(isRecord(marks));
+ for(const [i,choices] of Object.entries(marks)){
+  requireBackup(isQuestionKey(i,bank));
+  recordedOptions(choices,Number(i),bank);
+ }
+ return marks;
+}
 function readProgress(data){
  requireBackup(isRecord(data));
- const {wrong,star,flaggedStar=[],seen=[],done,hist,activity}=data;
+ const {wrong,star,flaggedStar=[],optionMarks={},flaggedOptionMarks={},seen=[],done,hist,activity}=data;
  requireBackup(isRecord(done)&&Object.entries(done).every(([i,value])=>isQuestionKey(i)&&value===1));
  requireBackup(Array.isArray(hist)&&hist.every(item=>typeof item==="string"));
  requireBackup(Array.isArray(activity));
@@ -2570,7 +2587,7 @@ function readProgress(data){
  });
  const historyDetails=data.historyDetails===undefined
   ?recoverHistoricalExams(hist,attempts):readHistoryDetails(data.historyDetails,hist.length);
- return {wrong:questionIds(wrong),star:questionIds(star),flaggedStar:questionIds(flaggedStar,flaggedBank),seen:questionIds(seen),done,hist,activity:attempts,historyDetails};
+ return {wrong:questionIds(wrong),star:questionIds(star),flaggedStar:questionIds(flaggedStar,flaggedBank),optionMarks:readOptionMarks(optionMarks,Q),flaggedOptionMarks:readOptionMarks(flaggedOptionMarks,flaggedBank),seen:questionIds(seen),done,hist,activity:attempts,historyDetails};
 }
 function readBackupSession(data){
  if(data===null)return null;
@@ -2687,6 +2704,7 @@ function quizResult(attempt,fromHistory=false){
   :flagged?btn("Retour aux questions à vérifier","flagged-list","p"):btn("Retour à l'accueil","home","p");
  const correction=attempt.list.map((i,j)=>{
   const q=bank[i],a=attempt.ans[i]||[],earned=scores[j];
+  const optionMarks=marked.has(i)?markedPropositions(i,flagged):[];
   const context=flagged?q.context:questionContexts[i],official=flagged?q.driveCorrection:driveCorrections[i];
   const state=earned===1?"Juste":earned===0.5?"Partiellement juste":a.length?"Faux":"Sans réponse";
   const options=q.o.map((o,k)=>{
@@ -2695,7 +2713,7 @@ function quizResult(attempt,fromHistory=false){
    const style=uncertain?"":truth===picked&&a.length?"correct":"incorrect";
    const verdict=uncertain?"À vérifier":truth?"Vrai":"Faux";
    return `<div class="correction-option ${style}">
-    <div><b>${option?.label??String.fromCharCode(65+k)}. ${o}</b><br>
+    <div><b>${option?.label??String.fromCharCode(65+k)}. ${o}</b>${optionMarks.includes(k)?' <span class="tag question-marked">À revoir</span>':""}<br>
      <span class="mut">${picked?"Cochée":"Non cochée"} · ${verdict}</span>
      ${option?.ref?`<br><small class="mut">${option.ref}</small>`:""}
      ${flagged&&official?.[1]?.[k]?`<br>${escapeText(official[1][k])}`:""}
@@ -2726,10 +2744,13 @@ function historyRows(){
 }
 
 function markedReview(){
- const rows=[
-  ...S.star.map(i=>`<div class="card row">${Q[i].q}${btn("Refaire","one:"+i)}</div>`),
-  ...markedQuestions(true).map(i=>`<div class="card row">${flaggedBank[i].q}${btn("Voir la question","flagged:"+i)}</div>`)
- ];
+ const rows=[false,true].flatMap(flagged=>markedQuestions(flagged).map(i=>{
+  const q=(flagged?flaggedBank:Q)[i];
+  const marks=markedPropositions(i,flagged);
+  const list=marks.length?`<ul class="marked-propositions mut" aria-label="Propositions à revoir">${marks.map(k=>`<li>${String.fromCharCode(65+k)}. ${q.o[k]}</li>`).join("")}</ul>`:"";
+  const action=flagged?btn("Voir la question","flagged:"+i):btn("Refaire","one:"+i);
+  return `<div class="card row"><div>${q.q}${list}</div>${action}</div>`;
+ }));
  return `<h3>Questions marquées</h3>${rows.join("")||'<p class="mut">Rien pour le moment.</p>'}`;
 }
 function examNavigation(session,marked){
@@ -2752,10 +2773,20 @@ const V={
  <h3>Par chapitre</h3>${trainingTree()}<h3>Autres modes</h3>${btn("Série aléatoire","random")}${btn("Examen aléatoire","mixed-exam")}`},
  quiz(){const i=X.list[X.n],q=(X.flagged?flaggedBank:Q)[i],a=X.ans[i]||[],context=X.flagged?q.context:questionContexts[i];
  const marked=new Set(markedQuestions(X.flagged)),isMarked=marked.has(i);
+ const optionMarks=isMarked?markedPropositions(i,X.flagged):[];
  return `<div class="quiz-stage ${X.paused?"is-paused":""}">${X.paused?`<section class="card pause-panel" aria-label="QCM en pause"><h3>QCM en pause</h3><button class="btn p" id="resume-quiz" data-a="unpause">Reprendre</button></section>`:""}<div class="quiz-content" ${X.paused?'inert aria-hidden="true"':""}><div class="row"><span class="mut">Question ${X.n+1} / ${X.list.length}${X.exam?` · <b id="clock">${clock()}</b>`:""}</span><div class="quiz-controls"><button type="button" class="btn${isMarked?" question-marked":""}" id="mark-question" data-a="star" aria-label="Marquer la question" aria-pressed="${isMarked}">${isMarked?"Marquée":"Marquer"}</button><button class="btn" id="pause-quiz" data-a="pause">Pause</button></div></div>${bar(100*(X.n+1)/X.list.length)}${X.exam?`<p class="mut">${examName(X.serie,X.flagged)} · ${X.list.filter(k=>X.ans[k]?.length).length}/${X.list.length} répondues</p>${examNavigation(X,marked)}`:""}
  ${context?`<p class="mut">${context}</p>`:""}
  <h3>${q.q}</h3>
- ${q.o.map((o,k)=>{let c=a.includes(k)?"sel":"";if(X.checked)c=q.r.includes(k)?"ok":a.includes(k)?"ko":"";return `<button class="opt ${c}" data-a="pick:${k}"><kbd>${k+1}</kbd>${o}${X.checked&&q.r.includes(k)?"<em>Juste</em>":X.checked&&a.includes(k)?"<em>Faux</em>":""}</button>`}).join("")}
+ ${isMarked?'<p class="mut">Coche les propositions que tu veux revoir.</p>':""}
+ ${q.o.map((o,k)=>{
+  let style=a.includes(k)?"sel":"";
+  if(X.checked)style=q.r.includes(k)?"ok":a.includes(k)?"ko":"";
+  const verdict=X.checked?(q.r.includes(k)?"<em>Juste</em>":a.includes(k)?"<em>Faux</em>":""):"";
+  const answer=`<button class="opt ${style}" data-a="pick:${k}"><kbd>${k+1}</kbd>${o}${verdict}</button>`;
+  if(!isMarked)return answer;
+  const label=`Marquer la proposition ${String.fromCharCode(65+k)} à revoir`;
+  return `<div class="quiz-option-row">${answer}<label class="option-mark-toggle" title="${label}"><input type="checkbox" data-option-mark="${k}" aria-label="${label}"${optionMarks.includes(k)?" checked":""}></label></div>`;
+ }).join("")}
  ${X.checked?`<div class="card" style="margin-top:16px"><b>${good(i)?"Bonne réponse !":points(i)===0.5?"Partiellement juste":"À revoir."} · ${fmt(points(i))}/1</b><br>${courseButtons(i)}${courseComment(i)}</div>`:""}
  <div style="margin-top:12px">${X.n?btn("Précédente","prev"):""}${X.exam||X.checked?btn(X.n===X.list.length-1?"Terminer":"Suivante","next","p"):`<button class="btn p" data-a="check" ${a.length?"":"disabled"}>Valider</button>`}</div></div></div>`},
  result(){return quizResult(X)},
@@ -2875,6 +2906,20 @@ document.addEventListener("input",e=>{
  $("#found").innerHTML=h;
 });
 document.addEventListener("change",e=>{
+ if(e.target.dataset.optionMark!==undefined&&view==="quiz"&&!X.paused){
+  const i=X.list[X.n],k=Number(e.target.dataset.optionMark);
+  const bank=X.flagged?flaggedBank:Q;
+  if(!markedQuestions(X.flagged).includes(i)||!Number.isInteger(k)||k<0||k>=bank[i].o.length)return;
+  const key=X.flagged?"flaggedOptionMarks":"optionMarks";
+  const marks=new Set(markedPropositions(i,X.flagged));
+  if(e.target.checked)marks.add(k);
+  else marks.delete(k);
+  S[key]??={};
+  if(marks.size)S[key][i]=[...marks].sort((a,b)=>a-b);
+  else delete S[key][i];
+  save();
+  return;
+ }
  if(e.target.id==="course-series")filterCourses();
  if(e.target.id==="backup-file"&&e.target.files.length){
   const file=e.target.files[0];
