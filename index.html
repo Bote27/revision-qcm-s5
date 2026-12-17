@@ -2516,12 +2516,30 @@ function courseTree(){
 
 const backupFormat="revision-qcm-s5";
 const backupVersion=1;
-const backupBank=(()=>{
+function bankFingerprint(questions){
  let hash=2166136261;
- const content=JSON.stringify(Q.map(({serie,q,o})=>[serie,q,o]));
+ const content=JSON.stringify(questions.map(({serie,q,o})=>[serie,q,o]));
  for(let i=0;i<content.length;i++)hash=Math.imul(hash^content.charCodeAt(i),16777619);
  return (hash>>>0).toString(16);
-})();
+}
+const previousBackupBank=bankFingerprint(Q);
+flaggedBank.forEach((q,sourceIndex)=>{
+ const correction=pdfCorrection(sourceIndex,true);
+ if(!correction?.[2].some(([verdict])=>verdict==="VRAI"))return;
+ const start=bounds[q.serie-1],end=bounds[q.serie];
+ const links=q.options.map(option=>option.link);
+ const courses=links.flatMap(link=>link&&link[0]>=start&&link[0]<end?[link[0]]:[]);
+ const references=q.options.map(option=>option.ref.toLocaleLowerCase("fr"));
+ const referencedCourse=COURS.findIndex((course,c)=>c>=start&&c<end&&references.some(ref=>ref.startsWith(course.t.toLocaleLowerCase("fr"))));
+ const c=courses[0]??(referencedCourse>=0?referencedCourse:start);
+ const i=Q.length;
+ Q.push({serie:q.serie,c,s:links.find(link=>link?.[0]===c)?.[1]??0,q:q.q,o:q.o,r:q.r});
+ ids.push(i);
+ questionContexts[i]=q.context;
+ correctionPassages[i]=links;
+ pdfCorrections.normal[i]=correction;
+});
+const backupBank=bankFingerprint(Q);
 let pendingBackup=null,importSelection=0;
 const isRecord=value=>value!==null&&typeof value==="object"&&!Array.isArray(value);
 const isQuestion=(i,bank=Q)=>Number.isInteger(i)&&i>=0&&i<bank.length;
@@ -2647,7 +2665,7 @@ function parseBackup(text){
  catch{throw new Error("Ce fichier ne contient pas une sauvegarde JSON lisible.");}
  requireBackup(isRecord(data)&&data.format===backupFormat,"Ce fichier n’est pas une sauvegarde du site QCM S5.");
  requireBackup(data.version===backupVersion,"Cette version de sauvegarde n’est pas prise en charge.");
- requireBackup(data.bank===backupBank||data.bank==="6672579a","Cette sauvegarde correspond à une autre banque de questions.");
+ requireBackup([backupBank,previousBackupBank,"6672579a"].includes(data.bank),"Cette sauvegarde correspond à une autre banque de questions.");
  requireBackup(typeof data.exportedAt==="string"&&Number.isFinite(Date.parse(data.exportedAt)));
  return {progress:readProgress(data.progress),session:readBackupSession(data.session),exportedAt:data.exportedAt};
 }
