@@ -148,7 +148,15 @@ button.history-entry{cursor:pointer}button.history-entry .history-action{text-de
 .catalogue-filter{margin:0 0 0 auto;max-width:100%}
 .catalogue-filter select{width:min(320px,100%)}
 .catalogue-session{margin:26px 0 12px}
-.catalogue-case{margin:0 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);white-space:pre-line}
+.catalogue-case{margin:0 0 18px;padding:15px 18px;border:1px solid var(--line);border-radius:12px;background:#faf8f5;line-height:1.55}
+.catalogue-case-title{display:block;margin:0 0 9px}
+.catalogue-case p{margin:0;white-space:pre-line}
+.catalogue-case-section{margin-top:12px}
+.catalogue-case-label{display:block;margin:0 0 3px}
+.catalogue-case-list{margin:0;padding-left:20px}
+.catalogue-case-list li+li{margin-top:2px}
+.catalogue-case-arches{list-style:none;padding:0}
+@media(max-width:600px){.catalogue-case{padding:12px}.catalogue-case-section{margin-top:10px}}
 .catalogue-question{margin-bottom:12px}
 .catalogue-question h4{margin:0 0 8px}
 .catalogue-options{list-style:none;margin:8px 0 12px;padding:0}
@@ -2843,6 +2851,31 @@ function catalogueCorrection(options,notes,links){
   ${rows||(!notes?"<p>À vérifier.</p>":"")}
  </details>`;
 }
+function catalogueCase([title,text]){
+ const introTitle=text.trim().match(/^(Cas clinique \([^)]*\))\s*:\s*/i);
+ if(introTitle){
+  title=title||introTitle[1];
+  text=text.trim().slice(introTitle[0].length);
+ }
+ const parts=text.trim().split(/\s*(?:●\s*)?(Schéma dentaire|Examen clinique|Examen radiologique|Radiologie)\s*:\s*/i);
+ const intro=parts.shift();
+ let content=intro?'<p>'+escapeText(intro)+'</p>':"";
+ for(let i=0;i<parts.length;i+=2){
+  const label=parts[i],body=parts[i+1].trim();
+  const dental=/^Schéma dentaire$/i.test(label);
+  const items=dental
+   ?body.split(/\n\s*●\s*|(?<=;)\s+(?=Mandibule\b)/i).map(x=>x.replace(/^●\s*/,"").trim()).filter(Boolean)
+   :body.split(/(?<=;)\s+/).filter(Boolean);
+  const list=items.length>1
+   ?'<ul class="catalogue-case-list'+(dental?' catalogue-case-arches':'')+'">'+items.map(item=>{
+      const arch=dental?item.match(/^(Maxillaire|Mandibule)(\s*:\s*|\s+)(.*)$/i):null;
+      return '<li>'+(arch?'<strong>'+escapeText(arch[1])+'</strong>'+escapeText(arch[2]+arch[3]):escapeText(item))+'</li>';
+    }).join("")+'</ul>'
+   :body?'<p>'+escapeText(body.replace(/^●\s*/,""))+'</p>':"";
+  content+='<div class="catalogue-case-section"><strong class="catalogue-case-label">'+escapeText(label)+'</strong>'+list+'</div>';
+ }
+ return '<aside class="catalogue-case" aria-label="Cas clinique"><strong class="catalogue-case-title">'+escapeText(title||"Cas clinique")+'</strong>'+content+'</aside>';
+}
 function catalogueView(){
  const {rows,sections,contexts}=subjectCatalogue[catalogueSeries];
  const chapters=[...new Set(rows.flatMap(row=>row[5]))].sort((a,b)=>a-b);
@@ -2856,7 +2889,7 @@ function catalogueView(){
    if(section!==null)before+=`<h3 class="catalogue-session" data-catalogue-section>${escapeText(sections[section])}</h3>`;
   }
   const clinicalCase=contexts[context];
-  const caseBlock=clinicalCase?`<aside class="catalogue-case" aria-label="Cas clinique">${clinicalCase[0]?'<b>'+escapeText(clinicalCase[0])+'</b><br>':""}${escapeText(clinicalCase[1].trim())}</aside>`:"";
+  const caseBlock=clinicalCase?catalogueCase(clinicalCase):"";
   const items=options.map(([label,text])=>`<li><b>${label}.</b> ${escapeText(text)}</li>`).join("");
   return `${before}<article class="card catalogue-question" data-catalogue-chapters="${courses.join(",")}">
    ${caseBlock}
