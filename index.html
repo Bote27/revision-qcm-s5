@@ -2255,20 +2255,19 @@ function gradedSupplement(match,k,original){
  const record=reliabilityData.records[sourceNumber];
  if(record.label.startsWith("Impossible à trancher"))return "?";
  const addition=options[k];
- return original==="?"&&addition&&record.verified.includes(addition[2])?addition[0]:original;
+ const sure=record.label==="Sûr — Cours"||record.label==="Sûr — Standard";
+ return original==="?"&&addition&&sure?addition[0]:original;
 }
-function reliabilityLabel(record,graded){
- if(record.label==="Sûr — Standard")return "Sûr — Standard · Hors cours S5";
- if(record.label==="Sûr — Cours"&&!graded)return "Sûr — Cours (mention du PDF) · Hors barème";
- return record.label;
+function reliabilityLabel(record){
+ return record.label==="Sûr — Standard"?"Sûr — Standard · Hors cours S5":record.label;
 }
 function reliabilityOption(match,k,original){
  if(!match?.[1][k])return "";
  const record=reliabilityData.records[match[0]];
- const [verdict,note]=match[1][k],graded=gradedSupplement(match,k,original)===verdict&&original==="?";
- const label=reliabilityLabel(record,graded);
+ const [verdict,note]=match[1][k],counts=gradedSupplement(match,k,original)===verdict;
+ const label=reliabilityLabel(record);
  const status=verdict==="VRAI"?"Vrai":"Faux";
- return '<br><small class="mut">'+escapeText(label)+'</small><br><b>'+(!graded?'Verdict proposé · ':'')+status+'</b>'+
+ return '<br><small class="mut">'+escapeText(label)+'</small><br><b>'+(!counts?'Verdict proposé · ':'')+status+'</b>'+
    (note?' · '+escapeText(note):'');
 }
 function reliabilitySource(match){
@@ -2282,7 +2281,7 @@ function reliabilityRemainder(match){
  const record=reliabilityData.records[match[0]];
  const options=Object.keys(match[1]).length;
  if(options&&options===record.optionCount&&!record.unparsed)return "";
- return '<p><b>'+escapeText(reliabilityLabel(record,false))+'</b><br>'+
+ return '<p><b>'+escapeText(reliabilityLabel(record))+'</b><br>'+
   '<span>'+escapeText(record.body).replaceAll('○ ','<br>')+'</span>'+
   '<br><small class="mut">Les lettres suivent l’ordre du PDF.</small></p>';
 }
