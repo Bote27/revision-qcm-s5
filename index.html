@@ -2236,7 +2236,8 @@ function openCourse(c,s,context=null){
  const original=courseDownloads[c];
  const location=courseLocations[c]?.[s],page=location?.[0];
  const pageAnchor=Number.isInteger(page)&&page>0?`#page=${page}`:"";
- const openOriginal=original?`<a class="btn source-open" href="${original[0]}${pageAnchor}" target="_blank" rel="noopener noreferrer">Ouvrir le cours original</a>`:"";
+ const browserCopy=original?.[0].replace(/\.pptx$/i,".pdf");
+ const openOriginal=browserCopy?`<a class="btn source-open" href="${browserCopy}${pageAnchor}" target="_blank" rel="noopener noreferrer">Ouvrir le cours original</a>`:"";
  const question=context?`<section class="source-question"><p>${context.question}</p><p><b>${context.option}</b> <span class="tag ${context.verdict==="VRAI"?"y":context.verdict==="FAUX"?"n":""}">${context.verdict}</span></p></section>`:"";
  const surrounding=location&&(location[1]||location[2])?`<details class="tree course-context"><summary>Lire autour du passage</summary><blockquote>${escapeText(location[1])} <mark>${escapeText(location[3])}</mark>${escapeText(location[2])}</blockquote></details>`:"";
  const comment=context?.comment?`<details class="tree course-context"><summary>Commentaire du corrigé</summary><p>${escapeText(context.comment)}</p></details>`:"";
