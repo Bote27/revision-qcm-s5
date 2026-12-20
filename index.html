@@ -2992,7 +2992,7 @@ function catalogueView(){
    <option value="">Tous les chapitres</option>${chapterOptions}${other}
   </select></div>
  </div>
- ${btn("Retour à S’entraîner","train")}
+ ${btn("Retour à S’entraîner","train")}${catalogueSeries===5?btn("Questions Wooclap","wooclap"):""}
  <div id="catalogue-questions">${questions}</div>`;
 }
 function filterCatalogue(chapter){
@@ -3014,7 +3014,94 @@ function filterCatalogue(chapter){
  $("#catalogue-count").textContent=count+" question"+(count===1?"":"s");
 }
 
+const wooclapQuestions=[{"q":"Parmi les objectifs biologiques du traitement endodontique, lesquels sont corrects ?","o":["Instrumenter au-delà de l'apex pour obtenir un nettoyage plus profond.","Créer systématiquement une conicité excessive corono-apicale pour renforcer la racine.","Élimination exhaustive des irritants endocanalaires (débris pulpo-dentinaires, boues dentinaires adhérentes).","Éradication du biofilm et réduction significative de la charge bactérienne endocanalaire."],"r":[2,3],"page":39},{"q":"Quels usages sont appropriés pour les forets de Gates ?","o":["Décontamination chimique exclusive du canal sans action mécanique.","Préparation des portions rectilignes du canal (1/3 ou 2/3 coronaires) sur contre-angle.","Instrumentation apicale au-delà de l'apex pour obtenir un élargissement maximal.","Élargissement des entrées canalaires (orifices) lors de la préparation."],"r":[1,3],"page":42},{"q":"Quelles affirmations sont vraies au sujet des limes en alliage NiTi ?","o":["Elles possèdent un effet mémoire de forme et une superélasticité favorisant la flexibilité.","Elles ont un module d'élasticité beaucoup plus faible que l'acier (flexibilité nettement supérieure, environ 4 fois moindre selon la littérature évoquée).","Leur module d'élasticité est supérieur à celui de l'acier (donc moins flexibles).","En usage manuel, les limes NiTi coupent systématiquement mieux que les limes en acier inoxydable."],"r":[0,1],"page":43,"note":"Dans la proposition B, « environ 4 fois moindre » se rapporte au module d’élasticité. Le cours indique que ce module plus faible augmente la flexibilité."},{"q":"Selon le concept standardisé scandinave (Sjögren/Spangberg), quelles sont les recommandations pour la limite apicale en cas de pulpe vivante ?","o":["La limite apicale de préparation se situe à 1–2 mm de l'apex radiographique.","La limite en pulpe vivante doit être à 3–4 mm de l'apex radiographique.","Il faut toujours préparer jusqu'au foramen apical sans marge coronale.","La préparation endodontique vise à créer un stop apical."],"r":[0,3],"page":58},{"q":"Parmi ces énoncés sur le principe de fonctionnement des localisateurs d'apex, lesquels sont corrects ?","o":["Le principe repose sur la loi d'Ohm, exprimée par : U = RI.","Ils fonctionnent en mesurant un champ magnétique produit par la racine.","Ils localisent l'apex par variation de la température tissulaire.","Un ratio de résistance égal à environ 6,50 kΩ est utilisé par certains appareils pour indiquer la constriction apicale (affichage « 0 »)."],"r":[0],"uncertain":[3],"page":60,"note":"La proposition D est surlignée dans le PDF Wooclap. Le support Hijazi indique 650 Ω, alors que 6,50 kΩ valent 6 500 Ω. La proposition est à vérifier et reste hors barème."},{"q":"Quelles sont des définitions correctes liées à la longueur de travail et à la longueur réelle du canal ?","o":["La longueur de travail se définit uniquement comme la distance jusqu'à l'apex radiographique.","La longueur de travail ne peut être mesurée que par radiographie.","La longueur de travail = distance entre un repère coronaire stable et la limite apicale de préparation/obturation.","La longueur réelle du canal = distance entre l'orifice d'entrée sur le plancher pulpaire et le foramen apical."],"r":[2,3],"page":57},{"q":"Parmi ces affirmations, lesquelles sont des limites de la détermination radiographique de la longueur de travail ?","o":["La détermination radiographique est fiable à 100 %.","La radiographie permet toujours de localiser la jonction cémento-dentinaire (JCD).","La radiographie ne montre que l'apex radiographique et non la JCD ou la constriction apicale.","Des distorsions peuvent survenir à cause de superpositions, courbures ou inclinaisons radiculaires."],"r":[2,3],"page":59},{"q":"Lors d'une radiographie « lime en place » pour déterminer la longueur de travail, quelles pratiques sont correctes ?","o":["Le stop de la lime doit être en contact d'un repère coronaire stable.","Un seul cliché suffit toujours, inutile de vérifier avec une autre incidence.","On complète une incidence orthogonale par une autre excentrée de 15–20° pour vérification.","La procédure exige que la lime dépasse systématiquement le foramen apical."],"r":[0,2],"page":59},{"q":"Parmi ces affirmations concernant le foramen apical, lesquelles sont vraies ?","o":["Son diamètre moyen est d'environ 502–681 µm.","Il est souvent excentré (env. 9 fois sur 10)."],"r":[0,1],"reviewOnly":true,"page":56,"note":"La capture montre uniquement les deux bonnes réponses. Les autres propositions ne sont pas visibles."},{"q":"Dans quels cas l'apex radiographique et l'apex anatomique peuvent-ils différer ?","o":["En présence de courbures radiculaires apicales.","Lorsque le foramen apical est excentré par rapport à l'axe radiculaire.","Uniquement en cas d'erreur d'exposition radiographique (ce n'est pas la seule cause).","Quand la dent est parfaitement rectiligne et centrée (cela provoquerait leur coïncidence, pas une différence)."],"r":[0],"uncertain":[1],"page":56,"note":"La courbure apicale est explicitement citée par le cours. La proposition B est surlignée dans la capture, mais le cours distingue l’excentration du foramen de l’écart entre les deux apex. B reste hors barème."},{"q":"Pourquoi est-il recommandé de précourber une lime avant de l'insérer dans un canal courbe ?","o":["Pour augmenter la rigidité de la lime et améliorer sa coupe","Pour éviter l'engagement excessif et la création de fausses routes.","Pour élargir volontairement le diamètre apical du canal","Pour contourner des obstacles intracanalaires (calcifications, rétrécissements) sans forcer"],"r":[1,3],"page":42},{"q":"Parmi les pratiques recommandées intra-canalaires avec des limes en acier, lesquelles sont correctes ?","o":["Adopter une utilisation passive : « prendre ce que le canal offre » et exercer une pression tactile légère","Employer systématiquement une rotation continue sans précautions","Utiliser un mouvement de rotation alternée (watch-winding)","Forcer l'avancement si la lime n'avance pas pour accélérer la préparation"],"r":[0,2],"page":42},{"q":"Comment sont façonnées les limes endodontiques et quelles sections sont typiques des instruments torsadés ?","o":["Les instruments torsadés présentent des sections carrée, triangulaire ou losangique","Toutes les limes découpées ont la même section indépendante du nombre de découpes","Elles sont façonnées soit par torsion soit par usinage","La torsion donne toujours des arêtes non tranchantes et inadaptées à la coupe"],"r":[0,2],"page":40},{"q":"Quel est l'objectif principal d'un contrôle visuel fréquent des limes pendant l'instrumentation ?","o":["Vérifier automatiquement la conicité apicale exacte de 2 % uniquement par observation","Permettre le remplacement préventif des limes pour éviter une rupture intra-canalaire","Détecter toute déformation ou torsion, signes précurseurs d'une fracture instrumentale","Stériliser la lime par simple inspection visuelle"],"r":[2],"uncertain":[1],"page":43,"note":"Le cours cite la détection des déformations ou torsions comme objectif du contrôle. Le remplacement préventif est une conséquence possible. La capture marque B d’une coche manuscrite, donc B reste hors barème."},{"q":"Quels sont deux inconvénients majeurs des limes en acier inoxydable ?","o":["Grande flexibilité adaptée aux canaux très courbés","Usure plus rapide nécessitant des remplacements fréquents pour maintenir l'efficacité","Rigidité accrue avec le calibre, augmentant le risque de faux canaux et de transport apical","Idéales et préférées pour toutes les techniques rotatives modernes"],"r":[1,2],"page":42},{"q":"Que désigne l'effet d'engainage d'une lime et quelle est sa conséquence possible ?","o":["Une pointe déviée ou bloquée peut agir comme une fraise et creuser ou perforer la paroi du canal","Un phénomène bénéfique augmentant le pouvoir de coupe de la lime","Une amélioration de la flexibilité et diminution du risque de fracture","La pointe se bloque et s'appuie contre la paroi, créant un épaulement"],"r":[3],"page":42,"note":"Le cours distingue l’effet d’engainement, qui peut créer un épaulement, de l’effet de pointe, où la pointe déviée agit comme une fraise."},{"q":"Quand utilise-t-on principalement des broches torsadées (section triangulaire à pas long) ?","o":["Lors des retraitements endodontiques","Pour l'élargissement des entrées canalaires et les portions rectilignes coronaires (usage des forets de Gates)","Pour le débridement initial systématique des canaux calcifiés","Pendant les phases terminales de préparation du canal"],"r":[0,3],"page":41},{"q":"Quelles mesures favorisent la perméabilisation et l'irrigation efficace du canal radiculaire ?","o":["Récapitulation constante avec une lime de cathétérisme (08 ou 10)","Irrigation canalaire constante avec hypochlorite (seringue de 2,5 mL) après chaque passage de lime","Utiliser uniquement une solution physiologique sans hypochlorite pour toutes les phases","Éviter l'irrigation pour ne pas déplacer les débris dentinaires"],"r":[0,1],"page":43}];
+let wooclapSession=null;
+
+function wooclapCorrection(question){
+ const sources=courseDownloads[46][0]+"#page="+question.page;
+ return `<p class="mut">QCM amphi · p. ${wooclapQuestions.indexOf(question)+1}</p>
+ ${question.note?`<p>${escapeText(question.note)}</p>`:""}
+ <a class="btn source-open" href="${sources}" target="_blank" rel="noopener noreferrer">Voir dans le cours</a>`;
+}
+function wooclapOptions(question,selected,checked){
+ return question.o.map((option,k)=>{
+  const picked=selected.includes(k);
+  if(!checked)return `<button type="button" class="opt ${picked?"sel":""}" data-a="wooclap-pick:${k}" aria-pressed="${picked}"><kbd>${k+1}</kbd>${escapeText(option)}</button>`;
+  const uncertain=question.uncertain?.includes(k);
+  const correct=question.r.includes(k);
+  const state=uncertain?"":correct?"ok":picked?"ko":"";
+  const verdict=uncertain?"À vérifier":correct?"Vrai":"Faux";
+  return `<div class="opt ${state}"><kbd>${k+1}</kbd><span>${escapeText(option)}</span><em>${verdict}${question.reviewOnly?"":picked?" · Cochée":" · Non cochée"}</em></div>`;
+ }).join("");
+}
+function wooclapView(){
+ const header=`<h2>Questions Wooclap</h2><p class="mut">${seriesNames[4]}</p>`;
+ const back=btn("Retour à S’entraîner","train");
+ if(!wooclapSession){
+  const playable=wooclapQuestions.filter(q=>!q.reviewOnly).length;
+  return `${header}<div class="card"><p>${playable} questions d’entraînement et ${wooclapQuestions.length-playable} question à consulter.</p>
+   ${btn("Lancer","wooclap-start","p")}</div>${back}`;
+ }
+ const {index,answers,scores,finished}=wooclapSession;
+ if(finished){
+  const total=Object.values(scores).reduce((sum,value)=>sum+value,0);
+  return `${header}<div class="card"><h3>Résultats</h3><p>${fmt(total)} / ${Object.keys(scores).length} points</p></div>
+   ${wooclapQuestions.map((q,i)=>`
+    <details class="card tree"><summary>Q${i+1} · ${escapeText(q.q)} · ${q.reviewOnly?"Non notée":fmt(scores[i])+"/1"}</summary>
+     <div class="branch">${wooclapOptions(q,answers[i]??[],true)}${wooclapCorrection(q)}</div>
+    </details>`).join("")}
+   ${btn("Recommencer","wooclap-start","p")}${back}`;
+ }
+ const question=wooclapQuestions[index],selected=answers[index]??[];
+ const checked=question.reviewOnly||Object.hasOwn(scores,index);
+ return `${header}<section class="card">
+  <p class="mut">Question ${index+1} / ${wooclapQuestions.length}${question.reviewOnly?" · Non notée":""}</p>
+  ${bar(100*(index+1)/wooclapQuestions.length)}
+  <h3>${escapeText(question.q)}</h3>
+  ${wooclapOptions(question,selected,checked)}
+  ${checked?wooclapCorrection(question):""}
+  <div style="margin-top:12px">
+   ${index?btn("Précédente","wooclap-prev"):""}
+   ${checked?btn(index===wooclapQuestions.length-1?"Terminer":"Suivante","wooclap-next","p"):
+    `<button type="button" class="btn p" data-a="wooclap-check"${selected.length?"":" disabled"}>Valider</button>`}
+  </div>
+ </section>${back}`;
+}
+function handleWooclap(action,option){
+ if(action==="wooclap"){
+  go("wooclap");
+  window.scrollTo(0,0);
+  return;
+ }
+ if(view!=="wooclap")return;
+ if(action==="wooclap-start"){
+  wooclapSession={index:0,answers:{},scores:{},finished:false};
+ }else{
+  const session=wooclapSession;
+  if(!session||session.finished)return;
+  const {index,answers,scores}=session;
+  const question=wooclapQuestions[index],selected=answers[index]??[];
+  const checked=question.reviewOnly||Object.hasOwn(scores,index);
+  if(action==="wooclap-pick"&&!checked&&Number.isInteger(option)&&option>=0&&option<question.o.length){
+   answers[index]=selected.includes(option)?selected.filter(k=>k!==option):[...selected,option];
+  }
+  if(action==="wooclap-check"&&!checked&&selected.length){
+   scores[index]=grade(selected.filter(k=>!question.uncertain?.includes(k)),question.r);
+  }
+  if(action==="wooclap-prev"&&index>0)session.index--;
+  if(action==="wooclap-next"&&checked){
+   if(index===wooclapQuestions.length-1)session.finished=true;
+   else session.index++;
+  }
+ }
+ render();
+ if(action==="wooclap-pick")app.querySelector(`[data-a="wooclap-pick:${option}"]`)?.focus({preventScroll:true});
+ if(action==="wooclap-check")app.querySelector('[data-a="wooclap-next"]')?.focus({preventScroll:true});
+ if(["wooclap-start","wooclap-next","wooclap-prev"].includes(action))window.scrollTo(0,0);
+}
+
 const V={
+ wooclap:wooclapView,
  catalogue:catalogueView,
  flagged:flaggedView,
  home(){const live=X&&!X.over;return `<div class="hero"><h2>On révise ?</h2><div class="blobs">
@@ -3022,7 +3109,7 @@ const V={
  <button class="blob b2" data-a="errors">Erreurs<b>${S.wrong.length}</b></button>
  <button class="blob b3" data-a="${live?"resume":"train"}">${live?`Reprendre<b>${X.n+1} / ${X.list.length}</b>`:"<b>Commencer</b>"}</button></div></div>`},
  progress(){return `<h2>Progression</h2><div class="grid">${COURS.map((c,k)=>{const p=pct(ids.filter(i=>Q[i].c===k));return `<div class="card">${c.t}${bar(p)}<span class="mut">${p} %</span></div>`}).join("")}</div>`},
- train(){return `<h2>S'entraîner</h2><h3>Par série</h3><div class="grid">${[1,2,3,4,5].map(n=>{const l=ids.filter(i=>Q[i].serie===n);return `<div class="card">Série ${n}<br><b>${seriesNames[n-1]}</b><br><span class="mut">${l.length?l.length+" questions":"à importer"}</span><br>${l.length?btn("Lancer","serie:"+n,"p")+btn("Examen","exam:"+n)+btn("Toutes les questions","catalogue:"+n):""}</div>`}).join("")}</div>
+ train(){return `<h2>S'entraîner</h2><h3>Par série</h3><div class="grid">${[1,2,3,4,5].map(n=>{const l=ids.filter(i=>Q[i].serie===n);return `<div class="card">Série ${n}<br><b>${seriesNames[n-1]}</b><br><span class="mut">${l.length?l.length+" questions":"à importer"}</span><br>${l.length?btn("Lancer","serie:"+n,"p")+btn("Examen","exam:"+n)+btn("Toutes les questions","catalogue:"+n)+(n===5?btn("Questions Wooclap","wooclap"):""):""}</div>`}).join("")}</div>
  <h3>Par chapitre</h3>${trainingTree()}<h3>Autres modes</h3>${btn("Série aléatoire","random")}${btn("Examen aléatoire","mixed-exam")}`},
  quiz(){const i=X.list[X.n],q=(X.flagged?flaggedBank:Q)[i],a=X.ans[i]||[],context=X.flagged?q.context:questionContexts[i];
  const marked=new Set(markedQuestions(X.flagged)),isMarked=marked.has(i);
@@ -3063,7 +3150,7 @@ function render(){
   if(newOverall)S.seen.push(i);
   if(newInPass||newOverall)save();
  }
- document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===view||(b.dataset.v===(X?.flagged?"flagged":"train")&&(view==="quiz"||view==="result"))||(b.dataset.v==="review"&&view==="historyResult")||(b.dataset.v==="train"&&view==="catalogue")));
+ document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===view||(b.dataset.v===(X?.flagged?"flagged":"train")&&(view==="quiz"||view==="result"))||(b.dataset.v==="review"&&view==="historyResult")||(b.dataset.v==="train"&&(view==="catalogue"||view==="wooclap"))));
 }
 function go(v){view=v;closeSide();render()}
 document.addEventListener("click",e=>{
@@ -3074,6 +3161,7 @@ document.addEventListener("click",e=>{
  if(el.dataset.v)return go(el.dataset.v);
  if(!el.dataset.a)return;
  const [a,x,y]=el.dataset.a.split(":"),n=Number(x),i=X&&X.list[X.n];
+ if(a==="wooclap"||a.startsWith("wooclap-"))return handleWooclap(a,n);
  if(a==="flagged")return openFlaggedQuestion(n);
  if(a==="close")return closeSide();
  if(a==="see")return openCourse(n,Number(y));
