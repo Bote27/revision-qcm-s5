@@ -452,7 +452,24 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 #legacy #app[data-view=review] .backup-actions{justify-content:center}
 #legacy #app[data-view=review]>h2{font-size:32px}
 }
-</style></head>
+</style><style>@media(min-width:851px){
+#shell:has(#library:not([hidden])),#shell:has(#gallery:not([hidden])){width:93.1%;max-width:none}
+#library h1{font-size:min(8.82cqw,12.3dvh)}
+#library .folders{margin:1.8dvh 0}
+#library .folder{height:9dvh;font-size:min(2.24cqw,3.6dvh)}
+#library .folder small{margin-bottom:.7dvh}
+#library .overview{grid-template-columns:min(23%,34dvh) 1fr;gap:2.75cqw}
+#library .plate{max-height:calc(100dvh - 40dvh);width:100%;aspect-ratio:328/549}
+#library .report h2{font-size:min(1.8cqw,3dvh)}
+#library .subject{height:8dvh;font-size:min(1.32cqw,2.2dvh)}
+#library .subject b{font-size:min(1.68cqw,2.8dvh)}
+#library .total strong{font-size:min(3.55cqw,5.8dvh)}
+#library .total{font-size:min(1.2cqw,2dvh)}
+#library .totals{margin-bottom:1.6dvh}
+#library .last{font-size:min(2.32cqw,3.8dvh)}
+#library .cell small{font-size:min(.98cqw,1.7dvh)}
+#library .edition{font-size:min(1.35cqw,2.2dvh)}
+}</style></head>
 <body><dialog id="identity" aria-labelledby="identityTitle"><h2 id="identityTitle"></h2><p>Profil local, sans mot de passe. Les révisions restent dans ce navigateur.</p><div id="existing"></div><form id="nameForm"><label for="given">Prénom</label><input id="given" required maxlength="22" autocomplete="off"><button type="button" id="dismiss">Annuler</button><button id="submitName"></button></form></dialog>
 <div id="shell"><header><div class="hello">Bonjour, Amine</div><div class="tabs"><button data-v="home">ACCUEIL</button><button data-v="train">S’ENTRAÎNER</button><button data-v="courses">COURS</button><button data-v="annales">ANNALES</button><button data-v="review">MES RÉVISIONS</button></div><div class="controls"><button id="theme" class="theme" role="switch" aria-label="Thème clair" aria-checked="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg></button>
 <button class="profile" id="profile" aria-expanded="false" aria-controls="menu">Profil <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
