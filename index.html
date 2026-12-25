@@ -1858,6 +1858,7 @@ function record(i){
  save();
 }
 function resultPoints(attempt,i){
+ if(attempt.exam&&!attempt.ans[i]?.length)return null;
  const expected=expectedAnswers(i,attempt.flagged);
  if(!expected.length)return null;
  const choices=(attempt.ans[i]||[]).filter(k=>correctionVerdict(i,k,attempt.flagged)!=="?");
@@ -2859,7 +2860,9 @@ function quizResult(attempt,fromHistory=false){
  const markCount=attempt.list.filter(i=>marked.has(i)).length;
  const scores=attempt.scores||attempt.list.map(i=>resultPoints(attempt,i));
  const score=scores.reduce((sum,value)=>sum+(value??0),0);
- const scored=scores.filter(value=>value!==null).length,unscored=attempt.list.length-scored;
+ const scored=scores.filter(value=>value!==null).length;
+ const skipped=attempt.exam?attempt.list.filter((i,j)=>scores[j]===null&&!attempt.ans[i]?.length).length:0;
+ const unscored=attempt.list.length-scored-skipped;
  const usesPreviousScore=fromHistory&&attempt.list.some((i,j)=>scores[j]!==resultPoints(attempt,i));
  const full=scores.filter(value=>value===1).length;
  const recap=scored?`${fmt(score)} / ${scored} points · ${full} ${flagged?"justes sur les réponses confirmées":"entièrement justes"}`:`${attempt.list.length} questions`;
@@ -2867,13 +2870,14 @@ function quizResult(attempt,fromHistory=false){
   :flagged?btn("Retour aux questions à vérifier","flagged-list","p"):btn("Retour à l'accueil","home","p");
  const correction=attempt.list.map((i,j)=>{
   const q=bank[i],a=attempt.ans[i]||[],earned=scores[j];
+  const skipped=attempt.exam&&!a.length&&earned===null;
   const optionMarks=marked.has(i)?markedPropositions(i,flagged):[];
   const context=flagged?q.context:questionContexts[i];
   const state=earned===1?"Juste":earned===0.5?"Partiellement juste":a.length?"Faux":"Sans réponse";
   const options=q.o.map((o,k)=>{
    const option=flagged?q.options[k]:null,correction=correctionVerdict(i,k,flagged),uncertain=correction==="?";
    const truth=correction==="VRAI",picked=a.includes(k),link=proposalSource(i,k,flagged);
-   const style=uncertain?"":truth===picked&&a.length?"correct":"incorrect";
+   const style=uncertain?"":skipped?(truth?"correct":""):truth===picked&&a.length?"correct":"incorrect";
    const verdict=uncertain?"À vérifier":truth?"Vrai":"Faux";
    return `<div class="correction-option ${style}">
     <div><b>${option?.label??String.fromCharCode(65+k)}. ${o}</b>${optionMarks.includes(k)?' <span class="tag question-marked">À revoir</span>':""}<br>
@@ -2884,7 +2888,8 @@ function quizResult(attempt,fromHistory=false){
   }).join("");
   const comment=pdfComment(i,flagged);
   return `<details class="card correction" ${j===0?"open":""}>
-   <summary><b>Question ${j+1}</b> <span class="tag ${earned===1?"y":earned===0.5?"half":earned===null?"":"n"}">${earned===null?"Non notée":`${fmt(earned)}/1 · ${state}`}</span> ${marked.has(i)?'<span class="tag question-marked">Marquée</span>':""} ${q.q}</summary>
+   <summary><b>Question ${j+1}</b> <span class="tag ${earned===1?"y":earned===0.5?"half":earned===null?"":"n"}">${skipped?"Sans réponse · Hors barème":earned===null?"Non notée":`${fmt(earned)}/1 · ${state}`}</span> ${marked.has(i)?'<span class="tag question-marked">Marquée</span>':""} ${q.q}</summary>
+   ${skipped?'<p class="mut">Aucune réponse donnée. Cette question n’a pas été prise en compte dans la note.</p>':""}
    ${context?`<p class="mut">${context}</p>`:""}${options}${comment}
   </details>`;
  }).join("");
@@ -2892,6 +2897,7 @@ function quizResult(attempt,fromHistory=false){
   <div class="big">${scored?(20*score/scored).toFixed(1).replace(".",",")+" / 20":"Sans note"}</div>
   ${scored?bar(100*score/scored):""}
   <p style="text-align:center">${recap}${attempt.exam?` · ${examName(attempt.serie,flagged)}`:""}${markCount?` · ${markCount} ${markCount===1?"question marquée":"questions marquées"}`:""}</p>
+  ${skipped?`<p class="mut" style="text-align:center">${skipped===1?"1 question sans réponse exclue":`${skipped} questions sans réponse exclues`} de la note.</p>`:""}
   ${attempt.list.some(i=>bank[i].o.some((_,k)=>correctionVerdict(i,k,flagged)==="?"))?`<p class="mut" style="text-align:center">Les propositions à vérifier sont ignorées dans le calcul.${unscored?` ${unscored}/${attempt.list.length} questions sans réponse vraie confirmée.`:""}</p>`:""}
  </div>${usesPreviousScore?`<p class="mut">Les points sont ceux enregistrés à la fin de la tentative. Le détail affiche le corrigé actuel.</p>`:""}${attempt.reconstructed?'<p class="mut">Correction reconstituée à partir des réponses enregistrées.</p>':""}
  <h3>Correction</h3>${correction}${back}`;
@@ -3232,7 +3238,14 @@ document.addEventListener("click",e=>{
  if(a==="pick"&&!X.checked){const s=X.ans[i]||[];X.ans[i]=s.includes(n)?s.filter(k=>k!==n):[...s,n]}
  if(a==="check"&&!X.exam&&!X.checked){X.checked=true;record(i)}
  if(a==="prev"||a==="next"){
-  if(a==="next"&&X.n===X.list.length-1){if(X.exam&&!confirm("Terminer cet examen ? "+X.list.filter(k=>!X.ans[k]?.length).length+" questions sans réponse."))return;return finish()}
+  if(a==="next"&&X.n===X.list.length-1){
+  if(X.exam){
+   const skipped=X.list.filter(k=>!X.ans[k]?.length).length;
+   const notice=skipped===1?"1 question sans réponse sera exclue de la note.":`${skipped} questions sans réponse seront exclues de la note.`;
+   if(!confirm("Terminer cet examen ?"+(skipped?" "+notice:"")))return;
+  }
+  return finish();
+ }
   X.n+=a==="next"?1:-1;X.checked=!X.exam&&!!X.validated[X.list[X.n]];closeSide();
  }
  saveSession();
